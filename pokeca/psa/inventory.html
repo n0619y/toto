@@ -637,7 +637,7 @@ async function prep(file) {
   const p = { key: ++photoSeq, name: str(file.name), blob: file, thumb: null, assetId: "" };
   let bmp = null;
   try {
-    bmp = await createImageBitmap(file);
+    bmp = await Promise.race([createImageBitmap(file), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))]);
     const w = bmp.width, h = bmp.height, long = Math.max(w, h), s = Math.min(w, h);
     const t = document.createElement("canvas"); t.width = t.height = 144;
     t.getContext("2d").drawImage(bmp, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 144, 144); p.thumb = t;
@@ -672,21 +672,44 @@ function renderPicked() {
 }
 function clearPicked() { picked = []; renderPicked(); }
 async function takeFiles(input, msgId) {
-  const files = [...input.files].filter((f) => f && f.size > 0); input.value = "";
+  const files = [...(input.files || [])].filter(Boolean);
   if (!files.length) return [];
-  say(msgId, "写真を準備中…");
-  const out = []; for (const f of files) out.push(await prep(f));
-  say(msgId, "");
+  say(msgId, `写真${files.length}枚を準備中…`);
+  // 先に中身をメモリへ写す(端末によっては、選択を消したあとで読めなくなる)
+  const out = []; let bad = 0;
+  for (const f of files) {
+    try {
+      const buf = await f.arrayBuffer();
+      if (!buf.byteLength) { bad++; continue; }
+      out.push(await prep(new File([buf], str(f.name) || "photo", { type: f.type || "image/jpeg" })));
+    } catch (e) { bad++; }
+  }
+  try { input.value = ""; } catch (e) {}
+  say(msgId, bad ? `写真${bad}枚を読み込めませんでした。端末に保存されている写真を選ぶか、撮り直して試してください。` : "", !!bad);
   return out;
 }
-$("pFile").addEventListener("change", async () => { const add = await takeFiles($("pFile"), "photoMsg"); picked.push(...add); renderPicked();
+// 写真を選ぶ画面から戻ったのに写真が届かないとき、黙ったままにしない
+function watchPick(input, msgId, onFiles) {
+  let busy = false, waiting = false;
+  const run = async () => { if (busy || !(input.files && input.files.length)) return; busy = true; waiting = false; try { await onFiles(); } finally { busy = false; } };
+  input.addEventListener("change", run); input.addEventListener("input", run);
+  input.addEventListener("click", () => { waiting = true; });
+  const back = () => { if (!waiting || document.hidden) return; setTimeout(() => {
+    if (!waiting || busy) return;
+    if (input.files && input.files.length) return run();
+    waiting = false;
+    say(msgId, "写真を受け取れませんでした(選択を取り消した場合は、このままで大丈夫です)。選んだのに出ないときは、このページをブラウザ(Chrome)で開いて試すか、写真をClaudeのチャットに送ってください。", true);
+  }, 2500); };
+  window.addEventListener("focus", back); document.addEventListener("visibilitychange", back);
+}
+watchPick($("pFile"), "photoMsg", async () => { const add = await takeFiles($("pFile"), "photoMsg"); picked.push(...add); renderPicked();
   if (!add.length) return;
   // 選んだらすぐ読み取りを始める。読み取りが使えない画面では、その理由を出す
   if (sampleCap && !$("candRows").children.length) readPhotos();
   else if (!sampleCap) say("photoMsg", "この画面では写真の自動読み取りが使えません。カード名などは下のフォームに手で入れてください。写真はそのまま付けられます。", true);
   else say("photoMsg", "写真を足しました。読み取り直すときは「もう一度読み取る」を押してください。");
 });
-$("eFile").addEventListener("change", async () => { const id = editingId, add = await takeFiles($("eFile"), "ePhotoMsg"); if (editingId !== id) return; editAdds.push(...add); renderEditPhotos(); });
+watchPick($("eFile"), "ePhotoMsg", async () => { const id = editingId, add = await takeFiles($("eFile"), "ePhotoMsg"); if (editingId !== id) return; editAdds.push(...add); renderEditPhotos(); });
 // 1枚ずつ保存する。保存済み(assetId あり)は送り直さない。一時的な不調(store_unavailable)だけ1回やり直す
 async function uploadAll(list, msgId) {
   const res = { ids: [], failed: 0, code: "" };
