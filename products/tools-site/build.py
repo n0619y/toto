@@ -45,6 +45,8 @@ def _n(id_, label, value="", mode="decimal", lo=' min="0"'):
 # PSA系ツールの初期値（一例）。解説記事の計算例もこの数字から作るので、ツールと記事がずれない。
 DEF = {"feeUsd": 79.99, "fx": 155, "shipOut": 7700, "shipBack": 69.99, "cards": 20, "duty": 30, "taxRate": 10, "misc": 150,
        "p10": 50, "p9": 40, "pLow": 10, "target": 20}
+# 「フリマと買取の手取り比較」の初期値（一例）。解説記事の計算例もこの数字から作る。
+FK_DEF = {"fee": 10, "fship": 210, "rate": 93}
 
 PSA_SALE = f"""<p class="lead">鑑定後の売値と、そのグレードになる確率（合計100%）</p>
 <div class="row">{_n("v10", "PSA10の売値（円）")}{_n("p10", "PSA10の確率（%）", DEF["p10"])}</div>
@@ -94,9 +96,9 @@ CARD_TOOLS = [
     ("furima-vs-kaitori", "フリマと買取の手取り比較", "同じカードをフリマで売った場合と買取に出した場合の手取りを比べ、差額と、手取りが同じになる買取率を計算します。",
      f"""{_n("price", "相場価格（円）", "", "numeric")}
 <p class="lead">フリマで売る場合（初期値は一例です）</p>
-<div class="row">{_n("fee", "販売手数料率（%）", 10)}{_n("fship", "送料（円）", 210, "numeric")}</div>
+<div class="row">{_n("fee", "販売手数料率（%）", FK_DEF["fee"])}{_n("fship", "送料（円）", FK_DEF["fship"], "numeric")}</div>
 <p class="lead">買取に出す場合（初期値は一例です）</p>
-{_n("rate", "買取率（%・相場に対して）", 93)}
+{_n("rate", "買取率（%・相場に対して）", FK_DEF["rate"])}
 <div class="row">{_n("kship", "売り手負担の送料（円）", 0, "numeric")}{_n("kfee", "売り手負担の振込手数料（円）", 0, "numeric")}</div>""",
      "フリマの手取り＝相場価格−販売手数料−送料、買取の手取り＝買取額−売り手が負担する送料−売り手が負担する振込手数料です。"
      "販売手数料＝相場価格×手数料率、買取額＝相場価格×買取率で、どちらも1円未満を切り捨てます。差額は「買取の手取り−フリマの手取り」で、プラスなら買取のほうが多くなります。\n"
@@ -231,7 +233,7 @@ if PRODUCT_URL and not PRODUCT_URL.startswith(("https://", "http://")):
     raise SystemExit("site.json の product_url は https:// から始まるURLにしてください（販売前は空にします）")
 
 EX = {"buy": 8000, "v10": 60000, "v9": 15000, "vLow": 5000}   # 計算例のための仮の数字（相場ではない）
-TOOL_TITLE = {s: t for s, t, *_ in CARD_TOOLS}
+TOOL_TITLE = {s: t for s, t, *_ in TOOLS}
 
 
 def yen(x):
@@ -257,7 +259,26 @@ def _table(pairs):
     return "<table>" + "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in pairs) + "</table>"
 
 
+def _cols(head, rows):
+    """見出し行つきの表（3列以上の計算例に使う）。"""
+    return ('<table class="grid"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
+            + "".join(f"<tr><th>{r[0]}</th>" + "".join(f"<td>{c}</td>" for c in r[1:]) + "</tr>" for r in rows) + "</table>")
+
+
+def furima_kaitori(price, fee, fship, rate, kship=0, kfee=0):
+    """フリマと買取の手取り。src/lib.js の furimaVsKaitori と同じ式・同じ端数処理（金額は円の整数）。"""
+    part = lambda pct: price * round(pct * 10000) // 1000000   # 相場 × 率 の1円未満切り捨て
+    furima, gaku = price - part(fee) - fship, part(rate)
+    need = furima + kship + kfee
+    return {"fee": part(fee), "furima": furima, "gaku": gaku, "kaitori": gaku - kship - kfee, "diff": gaku - kship - kfee - furima,
+            "even": (need * 2000 + price) // (2 * price) / 10}
+
+
 _C = psa_costs(DEF)
+_FK_PRICE, _FK_KSHIP, _FK_KFEE = 10000, 800, 200   # 計算例のための仮の数字（相場や実際の送料ではない）
+_FK_PRICES = (1000, 3000, 10000, 50000)
+_FK = furima_kaitori(_FK_PRICE, **FK_DEF)
+_FK2 = furima_kaitori(_FK_PRICE, **FK_DEF, kship=_FK_KSHIP, kfee=_FK_KFEE)
 _C_HALF = psa_costs({**DEF, "cards": DEF["cards"] // 2})
 _EXPECTED = (EX["v10"] * DEF["p10"] + EX["v9"] * DEF["p9"] + EX["vLow"] * DEF["pLow"]) / 100
 _BREAKEVEN = _EXPECTED - _C["total"]
@@ -270,7 +291,7 @@ _SHEET_MAX_ON_BUY = max(0, (_EXPECTED - round(_C["total"])) / (1 + DEF["target"]
 _EX_NOTE = "ツールの初期値と同じ数字を使った一例です。実際の料金や税率を示すものではありません。"
 NO_ADVICE = "この記事は計算の考え方を説明するもので、税務・法律の助言ではありません。税や関税の扱いは、税理士・税務署・税関などにご確認ください。"
 
-GUIDES = [
+CARD_GUIDES = [
     ("grading-cost", "鑑定に出すときの1枚あたり費用の数え方",
      "鑑定料・往復送料・輸入時にかかる費用・諸経費を、1枚あたりに直して足す考え方を、計算例つきで説明します。",
      f"""<p>鑑定に出したカードがいくらで売れれば元が取れるかを考えるには、まず「1枚にいくらかかったか」を決める必要があります。
@@ -362,12 +383,230 @@ GUIDES = [
 <li><b>売れていない在庫</b>: 利益には入りませんが、資金はすでに出ています。利益とは別に、未売却分の原価の合計を見ておきます。</li></ul>
 <p>記録をどう申告に使うかは、この記事では扱いません。__NO_ADVICE__</p>""".replace("__CARD_ROI__", tool_link("card-roi")).replace("__NO_ADVICE__", NO_ADVICE),
      ["card-roi", "psa-profit"]),
+    ("net-proceeds", "フリマと買取、どちらが手取りが多いかの比べ方",
+     "同じカードをフリマで売る場合と買取に出す場合を、手数料と送料を引いた手取りで比べる考え方と、手取りが同じになる買取率の出し方を、計算例つきで説明します。",
+     f"""<p>同じカードでも、フリマで売るか買取に出すかで、手元に残る金額は変わります。売値や買取額そのものを比べると、手数料や送料の分だけ見誤ります。
+ここでは、どちらも「手取り」に直してから比べる考え方をまとめます。</p>
+<h2>手取りに直す</h2>
+<div class="card note"><p>フリマの手取り ＝ 相場価格 − 販売手数料 − 送料<br>買取の手取り ＝ 買取額 − 自分が負担する送料 − 自分が負担する振込手数料</p></div>
+<p>販売手数料は「相場価格 × 手数料率」、買取額は「相場価格 × 買取率」です。買取率は、相場価格に対して買取額が何%にあたるかを表します。
+送料や振込手数料を店が負担する場合は、その項目を0円にします。</p>
+<h2>一例で比べてみる</h2>
+<p>相場価格{_FK_PRICE:,}円のカードを、販売手数料率{FK_DEF["fee"]}%・送料{FK_DEF["fship"]}円・買取率{FK_DEF["rate"]}%で比べた場合です。
+手数料率・送料・買取率はツールの初期値と同じ一例で、実際のサービスや店の数字ではありません。</p>
+<div class="card note">{_table([
+    ("販売手数料", yen(_FK["fee"])), ("フリマの手取り", yen(_FK["furima"])), ("買取額", yen(_FK["gaku"])), ("買取の手取り", yen(_FK["kaitori"])),
+    ("差額（買取 − フリマ）", f'{_FK["diff"]:+,}円')])}</div>
+<p>この条件では買取のほうが{yen(_FK["diff"])}多くなります。同じカードで、買取に送るための送料{_FK_KSHIP}円と振込手数料{_FK_KFEE}円を自分が負担するとします。
+買取の手取りは{yen(_FK2["kaitori"])}になり、フリマの手取りより{yen(-_FK2["diff"])}少なく、今度はフリマのほうが多くなります。買取率が同じでも、誰が送料を持つかで結果が入れ替わります。</p>
+<h2>手取りが同じになる買取率</h2>
+<div class="card note"><p>手取りが同じになる買取率 ＝（フリマの手取り ＋ 自分が負担する送料 ＋ 振込手数料）÷ 相場価格</p></div>
+<p>買取率がこれより高ければ買取のほうが、低ければフリマのほうが手取りが多くなります。最初の例では{_FK["even"]}%、送料と振込手数料を負担する例では{_FK2["even"]}%です。
+店の買取率をこの数字と比べれば、1枚ごとに手取りを計算し直さなくても判断できます。</p>
+<h2>安いカードほど送料が重くなる</h2>
+<p>販売手数料は価格に比例しますが、送料は価格に関係なく同じ額がかかります。そのため、手取りが同じになる買取率は相場価格で変わります。
+販売手数料率{FK_DEF["fee"]}%・送料{FK_DEF["fship"]}円で、買取側の負担が0円の場合です。</p>
+<div class="card note">{_cols(["相場価格", "フリマの手取り", "手取りが同じになる買取率"],
+    [(f"{p:,}円", yen(furima_kaitori(p, **FK_DEF)["furima"]), f'{furima_kaitori(p, **FK_DEF)["even"]}%') for p in _FK_PRICES])}</div>
+<p>安いカードでは送料の割合が大きくなり、低い買取率でも買取のほうが手取りが多くなることがあります。</p>
+<h2>ツールで計算する手順</h2>
+<ol><li>{tool_link("furima-vs-kaitori")} を開き、相場価格を入れます。</li>
+<li>販売手数料率と送料を、自分が使う売り方の条件に書き換えます。</li>
+<li>買取率を入れます。買取額が分かっているときは、買取額 ÷ 相場価格 × 100 が買取率です。</li>
+<li>買取側で自分が負担する送料と振込手数料があれば入れます。</li></ol>
+<p>両方の手取り、差額、手取りが同じになる買取率が表示されます。仕入れ値も含めた利益と利益率は {tool_link("card-roi")} で計算できます。</p>
+<h2>この比べ方に入っていないもの</h2>
+<ul><li><b>売れるまでの時間と値下げ</b>: フリマでは相場価格どおりに売れるものとして計算しています。値下げして売った場合は、その価格を相場価格の欄に入れて計算し直します。</li>
+<li><b>手間と梱包材</b>: 出品・やりとり・梱包・発送の手間や、梱包材の費用は入っていません。梱包材の費用は送料に足して入れられます。</li>
+<li><b>査定での減額</b>: 買取では、状態によって提示された額から下がることがあります。その場合は下がったあとの額で買取率を出します。</li>
+<li><b>端数処理</b>: ツールは手数料と買取額の1円未満を切り捨てています。端数の扱いはサービスによって違うので、実際の額と数円ずれることがあります。</li></ul>
+<p>手数料率・送料・買取率は、サービス・発送方法・店・時期によって変わります。最新の条件は、それぞれの公式の案内で確認してください。
+この記事は計算の考え方を説明するもので、特定のサービスや店を勧めるものではありません。</p>""",
+     ["furima-vs-kaitori", "card-roi"]),
 ]
+
+# ---- くらし・仕事のツールの解説記事 -------------------------------------------------
+# 書くのは数え方と計算式だけ。ポイントの付き方や書類の書式など、店や提出先で違うものは「確認してください」と書く。
+# 計算例の数字は下の関数（src/lib.js と同じ式）で出す。同じ期待値を src/test.mjs の「解説記事の計算例」でも確かめている。
+
+
+def age_ex(b, on):
+    """(満年齢, 数え年)。src/lib.js の age と、src/app.js の数え年の式と同じ。"""
+    return on[0] - b[0] - (on[1:] < b[1:]), on[0] - b[0] + 1
+
+
+def school_ex(y, m, d):
+    """入学・卒業年。src/lib.js の schoolYears と同じ。"""
+    es = y + (6 if (m, d) <= (4, 1) else 7)
+    return [("小学校", es, es + 6), ("中学校", es + 6, es + 9), ("高校", es + 9, es + 12), ("大学（4年制）", es + 12, es + 16)]
+
+
+def discount_ex(price, off, point=0):
+    """割引とポイント還元。src/lib.js の discount と同じ（1円未満・1ポイント未満は切り捨て）。率は整数で渡す。"""
+    pay = price * (100 - off) // 100
+    points = pay * point // 100
+    return {"pay": pay, "points": points, "effective": pay - points}
+
+
+def _ymd(d):
+    return f"{d[0]}年{d[1]}月{d[2]}日"
+
+
+def _wa(y):
+    """3月・4月時点の和暦つきの年（平成2年〜の例に使う。2019年は4月30日まで平成31年）。"""
+    assert y >= 1990
+    return f"{y}年（{'平成' + str(y - 1988) if y <= 2019 else '令和' + str(y - 2018)}年）"
+
+
+_AGE_B = (1990, 5, 15)
+_AGE_ON = [(2026, 3, 1), (2026, 6, 1)]
+_SC_A, _SC_B = (2000, 7, 10), (2001, 3, 3)   # 同じ学年になる2人（遅生まれと早生まれ）
+_SC = school_ex(*_SC_A)
+assert _SC == school_ex(*_SC_B)
+_DC_PRICE = 10000
+_DC_OFF, _DC_POINT, _DC_BOTH = discount_ex(_DC_PRICE, 20), discount_ex(_DC_PRICE, 0, 20), discount_ex(_DC_PRICE, 20, 10)
+
+LIFE_GUIDES = [
+    ("age-count", "満年齢と数え年の違いと、計算のしかた",
+     "満年齢と数え年の数え方の違い、生まれ年と基準日から計算する式、誕生日の前後で2つの差が1歳か2歳に変わる理由を、計算例つきで説明します。",
+     f"""<p>年齢の数え方には、満年齢と数え年の2つがあります。ふだん使うのは満年齢ですが、行事などで数え年が出てきて、何歳にあたるのか迷うことがあります。
+ここでは、2つの数え方の違いと計算のしかたをまとめます。</p>
+<h2>満年齢の数え方</h2>
+<p>生まれた日を0歳とし、誕生日が来るたびに1歳を加えます。</p>
+<div class="card note"><p>満年齢 ＝ 基準日の年 − 生まれ年（その年の誕生日がまだ来ていなければ、さらに1を引く）</p></div>
+<h2>数え年の数え方</h2>
+<p>生まれた年を1歳とし、元日（1月1日）が来るたびに1歳を加えます。誕生日は関係しません。同じ年に生まれた人は、年のあいだずっと同じ数え年です。</p>
+<div class="card note"><p>数え年 ＝ 基準日の年 − 生まれ年 ＋ 1</p></div>
+<h2>計算例</h2>
+<p>{_ymd(_AGE_B)}生まれの人を、誕生日の前と後の2つの基準日で計算した例です。</p>
+<div class="card note">{_cols(["基準日", "満年齢", "数え年"],
+    [(_ymd(on), f"{age_ex(_AGE_B, on)[0]}歳", f"{age_ex(_AGE_B, on)[1]}歳") for on in _AGE_ON])}</div>
+<p>満年齢は誕生日を境に1歳増えますが、数え年は同じ年のあいだ変わりません。</p>
+<h2>差は1歳か2歳</h2>
+<p>2つの式を比べると、数え年と満年齢の差は時期で決まります。</p>
+<ul><li><b>その年の誕生日を迎えたあと</b>: 数え年 ＝ 満年齢 ＋ 1</li>
+<li><b>元日から誕生日の前日まで</b>: 数え年 ＝ 満年齢 ＋ 2</li></ul>
+<p>「数え年は満年齢に1を足す」とだけ覚えていると、誕生日の前は1歳ずれます。</p>
+<h2>ツールで計算する手順</h2>
+<ol><li>{tool_link("age")} を開き、生年月日を入れます。</li>
+<li>基準日は今日の日付が入っています。別の日の年齢を知りたいときは、その日付に変えます。</li></ol>
+<p>満年齢・数え年・生まれ年の和暦と干支・生まれてからの日数が表示されます。生まれ年だけから年ごとの年齢を一覧で見たいときは、
+<a href="/born/">生まれ年の早見表</a> が使えます。和暦で書かれた生まれ年は {tool_link("wareki")} で西暦に直せます。</p>
+<h2>気をつけるところ</h2>
+<ul><li><b>2月29日生まれ</b>: うるう年でない年には2月29日がありません。このサイトのツールは、その年は3月1日に満年齢を1歳加えています。</li>
+<li><b>手続きで年齢が条件になるとき</b>: 制度によっては、いつの時点で満年齢に達したとみなすかが決められています（誕生日の前日とする扱いなど）。
+日付が境目に近いときは、手続き先の案内で確認してください。</li>
+<li><b>どちらで数えるか</b>: 長寿の祝いなどの行事は、数え年で数える場合も満年齢で数える場合もあります。地域や家の習慣によって違います。</li></ul>
+<p>この記事は数え方と計算式を説明するものです。計算結果は参考値で、手続きに使う年齢は提出先の案内でご確認ください。</p>""",
+     ["age", "wareki"]),
+    ("resume-years", "履歴書の入学・卒業年の数え方（早生まれ・和暦と西暦）",
+     "生年月日から小学校〜大学の入学年・卒業年を出す数え方を、早生まれの扱い、和暦と西暦のそろえ方、改元のあった年の書き方とあわせて、計算例つきで説明します。",
+     f"""<p>履歴書の学歴欄を書くときに、入学や卒業が何年だったかを思い出せないことがあります。
+浪人・留年・休学がなければ、入学年と卒業年は生年月日から計算できます。ここでは、その数え方をまとめます。</p>
+<h2>同じ学年になるのは、4月2日から翌年4月1日生まれ</h2>
+<p>学年は4月1日に始まり、翌年の3月31日に終わります。同じ学年になるのは、4月2日から翌年の4月1日までに生まれた人です。
+1月1日から4月1日までに生まれた人は「早生まれ」と呼ばれ、前の年の4月2日以降に生まれた人と同じ学年になります。</p>
+<p>4月1日生まれが早生まれに入るのは、年齢が誕生日の前日に1歳加わるものとして数えられ、4月1日生まれの人は3月31日に満6歳になる扱いのためです。</p>
+<h2>生まれ年に足す数</h2>
+<p>入学は4月、卒業は3月です。生まれ年に次の数を足すと、その年が出ます。</p>
+<div class="card note">{_cols(["", "4月2日〜12月31日生まれ", "1月1日〜4月1日生まれ"], [
+    ("小学校 入学", "＋7", "＋6"), ("小学校 卒業・中学校 入学", "＋13", "＋12"), ("中学校 卒業・高校 入学", "＋16", "＋15"),
+    ("高校 卒業・大学 入学", "＋19", "＋18"), ("大学（4年制）卒業", "＋23", "＋22")])}</div>
+<h2>計算例</h2>
+<p>{_ymd(_SC_A)}生まれの人と、{_ymd(_SC_B)}生まれ（早生まれ）の人は同じ学年です。入学年と卒業年はどちらも次のようになります。</p>
+<div class="card note">{_cols(["", "入学（4月）", "卒業（3月）"], [(n, _wa(a), _wa(b)) for n, a, b in _SC])}</div>
+<h2>和暦と西暦</h2>
+<p>年は、西暦と和暦のどちらかに書類の中でそろえると読みやすくなります。提出先から指定があるときは、それに従います。</p>
+<p>改元のあった年は、月日で元号が変わります。2019年は4月30日までが平成31年、5月1日からが令和元年です。
+上の例の高校卒業（2019年3月）と大学入学（2019年4月）は、和暦ではどちらも平成31年です。
+西暦と和暦の対応は {tool_link("wareki")} で確かめられます。年ごとの対応は <a href="/era/">和暦の年の早見</a> にもあります。</p>
+<h2>ツールで計算する手順</h2>
+<ol><li>{tool_link("school")} を開き、生年月日を入れます。</li>
+<li>小学校から大学までの入学年と卒業年が、西暦と和暦の両方で表示されます。</li></ol>
+<p>生まれ年ごとの一覧は <a href="/born/">生まれ年の早見表</a> にもあります（例: <a href="/born/{_SC_A[0]}/">{_SC_A[0]}年生まれ</a>）。</p>
+<h2>年がずれる場合</h2>
+<ul><li><b>浪人・留年・休学・転入や編入</b>: その年数だけ、あとの年がずれます。</li>
+<li><b>修業年限が4年でない学校</b>: 短期大学、専門学校、高等専門学校、6年制の学部などは、卒業までの年数が違います。入学年に、その学校の年数を足します。</li>
+<li><b>海外の学校や、入学・卒業の月が違う学校</b>: この数え方は当てはまりません。</li></ul>
+<p>計算で出した年は目安です。記憶と合わないときは、卒業証書や卒業証明書の日付で確かめるのが確実です。
+履歴書の書式や、どこまでの学歴を書くかは、提出先の指定を確認してください。</p>""",
+     ["school", "wareki"]),
+    ("discount-vs-points", "「◯%オフ」と「◯%ポイント還元」の違いと、実質価格の計算",
+     "同じ率でも、値引きとポイント還元では支払う額と得になる割合が違います。支払額・もらえるポイント・実質価格の出し方と、割引と還元が重なるときの計算を、例つきで説明します。",
+     f"""<p>「20%オフ」と「20%ポイント還元」は、同じ20%でも中身が違います。値引きはその場の支払額が減り、ポイント還元は支払ったあとで次に使えるポイントが付きます。
+ここでは、2つを同じものさしで比べる計算のしかたをまとめます。</p>
+<h2>計算式</h2>
+<div class="card note"><p>割引後の支払額 ＝ 元の価格 ×（100 − 割引率）÷ 100<br>もらえるポイント ＝ 支払額 × 還元率 ÷ 100<br>実質価格 ＝ 支払額 − もらえるポイント</p></div>
+<p>実質価格は、1ポイントを1円として使い切る前提の数字です。</p>
+<h2>同じ20%で比べてみる</h2>
+<p>元の価格が{_DC_PRICE:,}円の場合です。</p>
+<div class="card note">{_cols(["", "20%オフ", "20%ポイント還元"], [
+    ("支払額", yen(_DC_OFF["pay"]), yen(_DC_POINT["pay"])), ("もらえるポイント", f'{_DC_OFF["points"]:,}pt', f'{_DC_POINT["points"]:,}pt'),
+    ("実質価格", yen(_DC_OFF["effective"]), yen(_DC_POINT["effective"]))])}</div>
+<p>実質価格は同じですが、手元から出ていくお金は{yen(_DC_POINT["pay"] - _DC_OFF["pay"])}違います。ポイントは、あとで使って初めて得になります。</p>
+<h2>還元率を値引き率に直す</h2>
+<p>20%還元では、{yen(_DC_POINT["pay"])}を払って、{yen(_DC_POINT["pay"])}の商品と{_DC_POINT["points"]:,}円分のポイントを受け取ります。
+合わせて{yen(_DC_POINT["pay"] + _DC_POINT["points"])}分を{yen(_DC_POINT["pay"])}で買ったことになるので、値引きに直すと20%より小さくなります。</p>
+<div class="card note"><p>値引きに直した率 ＝ 還元率 ÷（100 ＋ 還元率）× 100</p></div>
+<div class="card note">{_cols(["還元率", "値引きに直した率"], [(f"{r}%", f"約{r / (100 + r) * 100:.2f}%") for r in (1, 5, 10, 20, 50)])}</div>
+<p>還元率が高いほど、値引きとの差が大きくなります。これは、ポイントで支払った分にはポイントが付かない場合の計算です。</p>
+<h2>割引と還元が重なるとき</h2>
+<p>20%オフのうえに10%のポイント還元が付く場合、ポイントは割引後の支払額に対して計算します。</p>
+<div class="card note">{_table([("割引後の支払額", yen(_DC_BOTH["pay"])), ("もらえるポイント", f'{_DC_BOTH["points"]:,}pt'), ("実質価格", yen(_DC_BOTH["effective"]))])}</div>
+<p>実質価格は元の価格の{100 - _DC_BOTH["effective"] * 100 // _DC_PRICE}%引きにあたります。20%と10%を足した30%引きにはなりません。
+「20%オフから、さらに10%オフ」のように割引が2回重なるときも同じで、率は足し算ではなく掛け算で決まります（0.8 × 0.9 ＝ 0.72）。</p>
+<h2>ツールで計算する手順</h2>
+<ol><li>{tool_link("discount")} を開き、元の価格を入れます。</li>
+<li>割引率とポイント還元率を入れます。片方だけのときは、もう片方を0のままにします。</li></ol>
+<p>割引後の支払額・値引き額・もらえるポイント・実質価格が表示されます。値引き額が元の価格の何%にあたるかを確かめるには {tool_link("percent")} が使えます。</p>
+<h2>気をつけるところ</h2>
+<ul><li><b>ポイントが付く対象</b>: 税抜価格に付くか税込価格に付くか、割引後の額に付くか、送料に付くかは、店やサービスによって違います。ツールは、割引後の支払額に対して付く前提で計算しています。</li>
+<li><b>端数処理</b>: ツールは1円未満と1ポイント未満を切り捨てています。実際の扱いは店によって違います。</li>
+<li><b>上限・期限・使える場所</b>: 付与されるポイントに上限がある場合や、有効期限・使える店が限られる場合があります。使い切れなかった分は得になりません。</li></ul>
+<p>還元の条件は店・サービス・時期によって変わります。最新の条件は、それぞれの公式の案内で確認してください。</p>""",
+     ["discount", "percent"]),
+    ("percent-basics", "割合（パーセント）の計算: 何%か・◯%はいくつか・増減率の出し方",
+     "「AはBの何%か」「AのB%はいくつか」「AからBへ何%増えたか」の3つの式と、増減率で間違えやすい点（元にする数、%とポイントの違い）を、計算例つきで説明します。",
+     f"""<p>割合の計算は、大きく3つに分かれます。「AはBの何%か」「AのB%はいくつか」「AからBへ何%増えたか（減ったか）」です。
+式は短いのですが、どの数で割るかを取り違えると答えが変わります。ここでは3つの式と、間違えやすい点をまとめます。</p>
+<h2>3つの式</h2>
+<div class="card note">{_cols(["知りたいこと", "式", "例"], [
+    ("AはBの何%か", "A ÷ B × 100", f"30は120の{30 / 120 * 100:g}%"),
+    ("AのB%はいくつか", "A × B ÷ 100", f"120の30%は{120 * 30 / 100:g}"),
+    ("AからBへの増減率", "（B − A）÷ A × 100", f"80から100へは{(100 - 80) / 80 * 100:g}%の増加")])}</div>
+<h2>増減率は「変わる前の数」で割る</h2>
+<p>増減率は、変わった量を、変わる前の数で割ります。そのため、同じ2つの数でも、どちらからどちらへ変わったかで率が違います。</p>
+<ul><li>80から100へ: （100 − 80）÷ 80 × 100 ＝ {(100 - 80) / 80 * 100:g}%の増加</li>
+<li>100から80へ: （80 − 100）÷ 100 × 100 ＝ −{(100 - 80) / 100 * 100:g}%（{(100 - 80) / 100 * 100:g}%の減少）</li></ul>
+<p>20%減ったものを元に戻すには、20%ではなく25%増やす必要があります（80 × 1.25 ＝ 100）。</p>
+<h2>続けて増減したとき</h2>
+<p>10%増えたあとに10%減ると、元には戻りません。100が110になり、110の10%にあたる11が引かれて99になります。元より1%少なくなります。
+率を続けて掛けるときは、足し引きではなく掛け算で考えます（1.1 × 0.9 ＝ 0.99）。</p>
+<h2>「%」と「ポイント」の違い</h2>
+<p>割合そのものが変わったときは、言い方が2つあります。ある割合が10%から15%になった場合です。</p>
+<ul><li><b>差で言う</b>: 15 − 10 ＝ 5ポイントの増加</li>
+<li><b>増減率で言う</b>: （15 − 10）÷ 10 × 100 ＝ 50%の増加</li></ul>
+<p>「5%増えた」と書くと、どちらの意味か分からなくなります。差のときは「ポイント」と書くと区別できます。</p>
+<h2>ツールで計算する手順</h2>
+<ol><li>{tool_link("percent")} を開き、AとBに数を入れます。</li>
+<li>「AはBの何%」「AのB%」「AからBへの増減率」の3つが同時に表示されます。使う行だけを読みます。</li></ol>
+<p>たとえばAに80、Bに100を入れると、増減率の行に25%と表示されます。減ったときはマイナスの数で表示されます。
+割引後の価格やポイント還元の計算は {tool_link("discount")} のほうが手早くできます。</p>
+<h2>気をつけるところ</h2>
+<ul><li><b>0で割る場合</b>: Bが0のときの「AはBの何%か」と、Aが0のときの増減率は計算できません。</li>
+<li><b>変わる前の数がマイナスのとき</b>: ツールは変わる前の数の絶対値で割っています。Aに−50、Bに−25を入れると、増減率は50%と表示されます。</li>
+<li><b>表示の桁</b>: ツールは小数点以下6桁までで四捨五入して表示します。割り切れない数は、最後の桁が丸められています。</li></ul>""",
+     ["percent", "discount"]),
+]
+GUIDES = CARD_GUIDES + LIFE_GUIDES
 GUIDE_TITLE = {s: t for s, t, *_ in GUIDES}
 # トレカ向けツールの各ページ下部に出す解説記事（一般向けツールには出さない）
 TOOL_GUIDES = {"psa-profit": ["break-even", "grading-cost", "records"], "psa-max-buy": ["break-even", "grading-cost"],
                "grading-fee": ["grading-cost", "records"], "card-roi": ["records", "break-even"],
-               "furima-vs-kaitori": ["records"]}
+               "furima-vs-kaitori": ["net-proceeds", "records"]}
+# くらし・仕事のツールの各ページ下部に出す解説記事（商品紹介ページへのリンクは付けない）
+LIFE_TOOL_GUIDES = {"age": ["age-count"], "school": ["resume-years"], "wareki": ["resume-years", "age-count"],
+                    "discount": ["discount-vs-points", "percent-basics"], "percent": ["percent-basics", "discount-vs-points"]}
 SHEET_LI = f'<li><a href="/sheet/"><b>{e(SHEET_NAME)}（商品紹介）</b><span>在庫台帳・注文別集計・月次集計・シミュレーターが入った、Excel / Googleスプレッドシート用のシートです。</span></a></li>'
 
 
@@ -377,7 +616,7 @@ def guide_items(slugs):
 
 
 def tool_items(slugs):
-    desc = {s: d for s, _, d, *_ in CARD_TOOLS}
+    desc = {s: d for s, _, d, *_ in TOOLS}
     return "".join(f'<li><a href="/{s}/"><b>{e(TOOL_TITLE[s])}</b><span>{e(desc[s])}</span></a></li>' for s in slugs)
 
 
@@ -531,7 +770,7 @@ def sheet_body(shots):
 <h2>まずは無料ツールで計算する</h2>
 <ul class="tools">{tool_items([s for s, *_ in CARD_TOOLS])}</ul>
 <h2>計算の考え方の解説</h2>
-<ul class="tools">{guide_items([s for s, *_ in GUIDES])}</ul>"""
+<ul class="tools">{guide_items([s for s, *_ in CARD_GUIDES])}</ul>"""
 
 
 GUIDE_INDEX_TITLE = "解説記事の一覧"
@@ -1044,9 +1283,10 @@ def main():
     links = "".join(
         f'<h2>{e(g)}</h2><ul class="tools">'
         + "".join(f'<li><a href="/{s}/"><b>{e(t)}</b><span>{e(d)}</span></a></li>' for s, t, d, *_ in tools) + "</ul>"
-        + (f'<p class="lead">計算の考え方の解説（<a href="/guide/">{GUIDE_INDEX_TITLE}</a>）と、記録用のシート</p>{card_pillar([s for s, *_ in GUIDES])}'
+        + (f'<p class="lead">計算の考え方の解説（<a href="/guide/">{GUIDE_INDEX_TITLE}</a>）と、記録用のシート</p>{card_pillar([s for s, *_ in CARD_GUIDES])}'
            + (f'<p class="lead">各店が公開している買取価格の引用</p><ul class="tools">{KP_LI}</ul>' if kaitori_paths else "")
-           if tools is CARD_TOOLS else "")
+           if tools is CARD_TOOLS else
+           f'<p class="lead">計算の考え方の解説（<a href="/guide/">{GUIDE_INDEX_TITLE}</a>）</p><ul class="tools">{guide_items([s for s, *_ in LIFE_GUIDES])}</ul>')
         for g, tools in GROUPS)
     links += f'<h2>早見表</h2><ul class="tools">{HAYAMI_LI}</ul>'
     compact = lambda tools: "".join(f'<li><a href="/{s}/"><b>{e(t)}</b></a></li>' for s, t, *_ in tools)
@@ -1061,6 +1301,7 @@ def main():
                 f'<div class="card">{form}</div><div class="card" id="result" aria-live="polite"></div>{AD_SLOT}'
                 f'<h2>このツールについて</h2>{"".join(f"<p>{e(p)}</p>" for p in note.split(chr(10)))}'
                 + (f'<h2>計算の考え方の解説と、記録用のシート</h2>{card_pillar(TOOL_GUIDES[slug])}' if slug in TOOL_GUIDES else "")
+                + (f'<h2>計算の考え方の解説</h2><ul class="tools">{guide_items(LIFE_TOOL_GUIDES[slug])}</ul>' if slug in LIFE_TOOL_GUIDES else "")
                 + (f'<h2>早見表</h2><ul class="tools">{HAYAMI_LI}</ul>' if slug in HAYAMI_TOOLS else "")
                 + f'<h2>ほかのツール</h2><ul class="tools">{others}</ul>')
         (OUT / slug).mkdir()
@@ -1073,21 +1314,28 @@ def main():
              ld=[{**SITE_LD, "description": top_desc, "inLanguage": "ja"}]),
         encoding="utf-8")
 
-    guide_desc = "トレカをPSA鑑定に出して売るときの、1枚あたり費用の数え方・損益分岐の仕入れ値・記録の付け方を説明した解説記事の一覧です。"
+    guide_desc = ("トレカをPSA鑑定に出して売るときの費用・損益分岐・記録の付け方と、年齢の数え方・履歴書の入学卒業年・割引とポイント還元・"
+                  "割合の計算を説明した解説記事の一覧です。")
+    guide_tools = [s for s, *_ in TOOLS if any(s in g[4] for g in LIFE_GUIDES)]   # くらし向けの記事が扱うツール（ツール一覧の順）
     (OUT / "guide").mkdir()
     (OUT / "guide" / "index.html").write_text(
         page("guide/", GUIDE_INDEX_TITLE, guide_desc,
              f'<h1>{GUIDE_INDEX_TITLE}</h1><p class="lead">{e(guide_desc)}料金や税率の実際の額ではなく、計算の考え方を説明しています。</p>'
-             f'<ul class="tools">{guide_items([s for s, *_ in GUIDES])}</ul>'
-             f'<h2>関連するツール</h2><ul class="tools">{tool_items([s for s, *_ in CARD_TOOLS])}</ul>'
+             f'<h2>トレカ・PSA鑑定</h2><ul class="tools">{guide_items([s for s, *_ in CARD_GUIDES])}</ul>'
+             f'<h2>くらし・仕事</h2><ul class="tools">{guide_items([s for s, *_ in LIFE_GUIDES])}</ul>'
+             f'<h2>関連するツール</h2><ul class="tools">{tool_items([s for s, *_ in CARD_TOOLS] + guide_tools)}</ul>'
              f'<h2>記録用のシート</h2><ul class="tools">{SHEET_LI}</ul>', crumbs=[GUIDE_CRUMB]),
         encoding="utf-8")
 
     for slug, title, desc, body, tools in GUIDES:
-        others = guide_items([s for s, *_ in GUIDES if s != slug])
+        # 「ほかの解説」は同じ分野の記事を先に出す。商品紹介ページへのリンクはトレカ向けの記事だけに付ける
+        is_card = any(s == slug for s, *_ in CARD_GUIDES)
+        same = CARD_GUIDES if is_card else LIFE_GUIDES
+        others = guide_items([s for s, *_ in same if s != slug] + [s for s, *_ in GUIDES if all(s != x for x, *_ in same)])
         body = (f'<h1>{e(title)}</h1>{body}{AD_SLOT}'
                 f'<h2>関連するツール</h2><ul class="tools">{tool_items(tools)}</ul>'
-                f'<h2>記録用のシートと、ほかの解説</h2><ul class="tools">{SHEET_LI}{others}</ul>')
+                + (f'<h2>記録用のシートと、ほかの解説</h2><ul class="tools">{SHEET_LI}{others}</ul>' if is_card
+                   else f'<h2>ほかの解説</h2><ul class="tools">{others}</ul>'))
         # 公開日・著者は確認できる値が無いので入れない
         article_ld = {"@type": "Article", "headline": title, "description": desc, "url": f"{BASE}/guide/{slug}/",
                       "mainEntityOfPage": f"{BASE}/guide/{slug}/", "inLanguage": "ja", "isPartOf": SITE_LD,

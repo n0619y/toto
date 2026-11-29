@@ -506,4 +506,19 @@ assert.equal(L.isStale("2026-11-27T14:45:00+09:00", T0 + 48 * 3600e3, 48), false
 assert.equal(L.isStale("2026-11-27T14:45:00+09:00", T0 + 48 * 3600e3 + 1, 48), true);
 assert.equal(L.isStale("2026-11-27T05:45:00Z", T0 + 3600e3, 48), false);   // 時差の書き方が違っても同じ時刻
 assert.equal(L.isStale("", T0, 48), true);   // 読めない日時は古いものとして扱う
+// 解説記事の計算例（build.py の GUIDES が Python で出している数字と同じ値になること）
+assert.deepEqual(FK(10000, 10, 210, 93), { fee: 1000, furima: 8790, kaitoriGaku: 9300, kaitori: 9300, diff: 510, breakevenRate: 87.9 });
+assert.deepEqual(FK(10000, 10, 210, 93, 800, 200), { fee: 1000, furima: 8790, kaitoriGaku: 9300, kaitori: 8300, diff: -490, breakevenRate: 97.9 });
+assert.deepEqual([1000, 3000, 50000].map((p) => [FK(p, 10, 210, 93).furima, FK(p, 10, 210, 93).breakevenRate]), [[690, 69], [2490, 83], [44790, 89.6]]);
+assert.deepEqual([L.age([1990, 5, 15], [2026, 3, 1]), L.age([1990, 5, 15], [2026, 6, 1])], [35, 36]);   // 数え年はどちらも 2026 − 1990 + 1 = 37
+assert.equal(L.age([2024, 2, 29], [2026, 2, 28]), 1);   // 2月29日生まれは、うるう年でない年は3月1日に1歳加わる
+assert.equal(L.age([2024, 2, 29], [2026, 3, 1]), 2);
+assert.deepEqual(L.schoolYears(2000, 7, 10), L.schoolYears(2001, 3, 3));   // 遅生まれと早生まれで同じ学年
+assert.deepEqual(L.schoolYears(2000, 7, 10).map((s) => [s.enter, s.grad]), [[2007, 2013], [2013, 2016], [2016, 2019], [2019, 2023]]);
+assert.deepEqual([2007, 2013, 2016, 2019, 2023].map((y) => L.yearLabel(y, 4, 1)),
+  ["2007年（平成19年）", "2013年（平成25年）", "2016年（平成28年）", "2019年（平成31年）", "2023年（令和5年）"]);
+assert.deepEqual(L.discount(10000, 20, 0), { pay: 8000, saved: 2000, points: 0, effective: 8000 });
+assert.deepEqual(L.discount(10000, 0, 20), { pay: 10000, saved: 0, points: 2000, effective: 8000 });
+assert.deepEqual(L.discount(10000, 20, 10), { pay: 8000, saved: 2000, points: 800, effective: 7200 });
+assert.deepEqual([L.percentOf(30, 120), L.percentage(120, 30), L.changeRate(80, 100), L.changeRate(100, 80), L.changeRate(10, 15)], [25, 36, 25, -20, 50]);
 console.log("lib ok");
