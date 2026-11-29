@@ -5,8 +5,9 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.utils import get_column_letter as L
 
-YEAR = 2027; N = 3000; NP = 200; R0 = 3
+YEAR = int(sys.argv[4]) if len(sys.argv) > 4 else 2027; N = 3000; NP = 200; R0 = 3
 BUYERS = sys.argv[2].split(",") if len(sys.argv) > 2 else ["担当A", "担当B", "担当C"]
+CHANNELS = sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else None
 F = "Meiryo UI"
 thin = Side(style="thin", color="D0D5DD"); box = Border(left=thin, right=thin, top=thin, bottom=thin)
 def fill(c): return PatternFill("solid", fgColor=c)
@@ -15,14 +16,14 @@ T_BUY, T_PSA, T_SELL, T_AUTO = "EFF6FF", "FFF7ED", "ECFDF5", "F2F4F7"
 
 wb = Workbook()
 # ---------- 設定 ----------
+DEFAULT_CHANNELS = ["メルカリ", "スニダン", "店頭買取", "郵送買取", "PSA Vault", "eBay", "個人売買", "その他"]
 st = wb.active; st.title = "設定"
 lists = [("仕入れた人", BUYERS + [""] * (8 - len(BUYERS))),
          ("種別", ["中古", "新品", "鑑定品", "パック・BOX"]),
          ("提出先", ["PSA アメリカ", "PSA 日本", "代行業者"]),
          ("プラン", ["バルク", "バリュー", "レギュラー", "Priority", "Express", "Super Express"]),
          ("グレード", ["PSA10", "PSA9", "PSA8", "PSA7以下", "鑑定不可"]),
-         ("販売経路", ["PSA Vault", "オリパーク秋葉原", "個人買取", "BIGトレカ", "メルカリ", "トレカバンク", "トレカバンク郵送買取", "シンソク", "シンソク郵送買取", "スニダン",
-                      "スニダン郵送", "ハレツー", "ハレツー郵送買取", "晴れる屋2 郵送買取", "バトロコ秋田駅前店", "トレカン秋田楢山店", "トレカラウンジ郵送買取", "トレカバース郵送買取", "eBay", "その他"])]
+         ("販売経路", (CHANNELS or DEFAULT_CHANNELS)[:20])]
 st["A1"] = "設定"; st["A1"].font = Font(name=F, bold=True, size=14)
 st["A2"] = "年"; st["B2"] = YEAR; st["C2"] = "← 月次の集計に使う年"
 st["A3"] = "下の一覧を書き換えると、各シートのプルダウンの選択肢が変わります。行は足しても構いません(20行目まで)。"
