@@ -115,6 +115,7 @@ ul#cards .ph.s{width:44px;height:44px}
         <div class="msg" id="ePhotoMsg" role="status"></div>
       </div>
       <div class="row wide"><button id="eSave" type="submit">保存する</button><button class="sec" id="eCancel" type="button">キャンセル</button></div>
+      <div class="row wide"><button class="sec" id="eDel" type="button">このカードを削除</button><button id="eDelYes" type="button" hidden>本当に削除する(元に戻せません)</button></div>
       <div class="msg wide" id="eMsg" role="status"></div>
     </form>
   </div>
@@ -371,7 +372,7 @@ const EDIT = [["eName", "name", "s"], ["eSet", "set", "set"], ["eNum", "number",
   ["eGrade", "grade", "s"], ["eSoldTo", "soldTo", "s"], ["eSoldPrice", "soldPrice", "n"], ["eSoldOn", "soldOn", "s"], ["eNote", "note", "s"]];
 const readEdit = () => Object.fromEntries(EDIT.map(([id]) => [id, $(id).value.trim()]));
 function openEdit(c) {
-  editingId = c.id;
+  editingId = c.id; $("eDelYes").hidden = true;
   for (const [id, key, kind] of EDIT) {
     $(id).value = key === "grade" ? normGrade(c.grade) : key === "status" ? statusOf(c) : kind === "qty" ? String(qtyOf(c)) :
       kind === "n" ? (Number(c[key]) ? String(Number(c[key])) : "") : str(c[key]);
@@ -382,7 +383,15 @@ function openEdit(c) {
   render();
   $("edit").scrollIntoView({ block: "nearest" }); $("eName").focus({ preventScroll: true });
 }
-function closeEdit() { editingId = null; render(); }
+function closeEdit() { editingId = null; $("eDelYes").hidden = true; render(); }
+$("eDel").addEventListener("click", () => { $("eDelYes").hidden = !$("eDelYes").hidden; });
+$("eDelYes").addEventListener("click", async () => {
+  const id = editingId, c = cards.find((x) => x.id === id); if (!id || !db) return;
+  $("eDelYes").disabled = true;
+  try { await db.doc("cards/" + id).delete(); selected.delete(id); closeEdit(); flash("updMsg", `「${str(c && c.name) || "カード"}」を削除しました`); }
+  catch (e) { say("eMsg", "削除できませんでした。もう一度試してください。", true); }
+  $("eDelYes").disabled = false;
+});
 $("eCancel").addEventListener("click", closeEdit);
 $("edit").addEventListener("submit", async (e) => {
   e.preventDefault();
