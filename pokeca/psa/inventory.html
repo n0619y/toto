@@ -693,7 +693,18 @@ function watchPick(input, msgId, onFiles) {
   let busy = false, waiting = false;
   const run = async () => { if (busy || !(input.files && input.files.length)) return; busy = true; waiting = false; try { await onFiles(); } finally { busy = false; } };
   input.addEventListener("change", run); input.addEventListener("input", run);
-  input.addEventListener("click", () => { waiting = true; });
+  // アプリ内の画面では、選び終わっても合図(change / focus)が来ないことがある。押してから2分間は、届いていないかを自分で見に行く
+  let timer = 0;
+  input.addEventListener("click", () => {
+    waiting = true; clearInterval(timer); const t0 = Date.now();
+    say(msgId, "写真を選ぶ画面を開きました。選び終わると、ここに写真が出ます。");
+    timer = setInterval(() => {
+      if (input.files && input.files.length) { clearInterval(timer); return run(); }
+      if (!waiting) return clearInterval(timer);
+      if (Date.now() - t0 > 20000) say(msgId, "まだ写真が届いていません。選び終わっているのに出ない場合、このアプリの画面からは写真を渡せないようです。右上の「︙」からブラウザ(Chrome)で開いて試すか、写真をClaudeのチャットに送ってください。", true);
+      if (Date.now() - t0 > 120000) { clearInterval(timer); waiting = false; }
+    }, 700);
+  });
   const back = () => { if (!waiting || document.hidden) return; setTimeout(() => {
     if (!waiting || busy) return;
     if (input.files && input.files.length) return run();
