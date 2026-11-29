@@ -679,7 +679,13 @@ async function takeFiles(input, msgId) {
   say(msgId, "");
   return out;
 }
-$("pFile").addEventListener("change", async () => { const add = await takeFiles($("pFile"), "photoMsg"); picked.push(...add); renderPicked(); });
+$("pFile").addEventListener("change", async () => { const add = await takeFiles($("pFile"), "photoMsg"); picked.push(...add); renderPicked();
+  if (!add.length) return;
+  // 選んだらすぐ読み取りを始める。読み取りが使えない画面では、その理由を出す
+  if (sampleCap && !$("candRows").children.length) readPhotos();
+  else if (!sampleCap) say("photoMsg", "この画面では写真の自動読み取りが使えません。カード名などは下のフォームに手で入れてください。写真はそのまま付けられます。", true);
+  else say("photoMsg", "写真を足しました。読み取り直すときは「もう一度読み取る」を押してください。");
+});
 $("eFile").addEventListener("change", async () => { const id = editingId, add = await takeFiles($("eFile"), "ePhotoMsg"); if (editingId !== id) return; editAdds.push(...add); renderEditPhotos(); });
 // 1枚ずつ保存する。保存済み(assetId あり)は送り直さない。一時的な不調(store_unavailable)だけ1回やり直す
 async function uploadAll(list, msgId) {
@@ -813,8 +819,9 @@ $("candAdd").addEventListener("click", () => { const row = addCand({}); renderPi
 $("candClear").addEventListener("click", () => { $("candRows").replaceChildren(); $("rcpt").replaceChildren(); $("rcpt").hidden = true; say("candMsg", ""); renderPicked(); });
 $("readStop").addEventListener("click", () => { if (reading) reading.abort(); });
 const READ_GONE = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "images_unavailable"];
-// 必ずボタンのクリックから呼ぶ(最初の1回は、利用者に許可を求める画面が出る)。失敗しても自動ではやり直さない
-$("readBtn").addEventListener("click", async () => {
+// 写真を選んだ直後と、ボタンのクリックから呼ぶ(最初の1回は、利用者に許可を求める画面が出る)。失敗しても自動ではやり直さない
+$("readBtn").addEventListener("click", () => readPhotos());
+async function readPhotos() {
   if (!sampleCap || reading || !picked.length) return;
   if (readMax && picked.length > readMax) return say("photoMsg", `一度に読み取れる写真は${readMax}枚までです。写真を減らしてから押してください。`, true);
   const ctl = new AbortController(); reading = ctl; renderPicked();
@@ -840,7 +847,7 @@ $("readBtn").addEventListener("click", async () => {
       code === "refused" ? "この写真は読み取れませんでした。下のフォームから手入力してください。" :
       "読み取りに失敗しました。少し待ってから、もう一度押してください。", code !== "cancelled");
   }
-});
+}
 $("candSave").addEventListener("click", async () => {
   if (registering) return;
   if (!db) return say("candMsg", "この画面では保存できません。Claudeにサインインして開いてください。", true);
@@ -883,7 +890,7 @@ render();
   }
   $("photoBox").hidden = !assetsCap;
   $("photoNote").textContent = !assetsCap ? "この画面では写真を保存できません。写真の登録は、このページを編集できる人がClaudeにサインインして開いたときに使えます。" :
-    "カードやレシートの写真を選ぶと、登録するカードに付けられます。" + (sampleCap ? "「写真から読み取る」を押すと、Claudeが写真を読んで登録の候補を作ります(初回は許可を求められ、Claudeの利用枠を使います)。" : "");
+    "カードやレシートの写真を選ぶと、登録するカードに付けられます。" + (sampleCap ? "写真を選ぶと、Claudeが自動で写真を読んで、カード名などの登録の候補を作ります(初回は許可を求められ、Claudeの利用枠を使います)。" : "");
   renderPicked(); renderEditPhotos();
 })();
 (async () => {

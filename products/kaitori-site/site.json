@@ -20,7 +20,7 @@
   "soba_kagen": "30000",
   "min_lot": "仮査定の合計が5万円以上",
   "soryo": "お客様のご負担（元払い）でお送りください。",
-  "henkyaku_soryo": "当店から返送する場合の送料は、当店が負担します。",
+  "henkyaku_soryo": "返却の送料はお客様のご負担です。当店から着払いでお送りします。",
   "furikomi_days": "3",
   "furikomi_tesuryo": "当店が負担します",
   "saifurikomi_tesuryo": "",
