@@ -1,0 +1,55 @@
+name: 世界の占いを Cloudflare に公開
+
+# products/uranai-app/ をテストして、Cloudflare Workers に公開する。手動実行だけ（push では動かない）。
+# 先にリポジトリの Secrets に次の3つを登録しておく（手順は products/uranai-app/README.md の「公開のしかた」）:
+#   CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID / ANTHROPIC_API_KEY
+# 注意: このワークフローは、Cloudflare のアカウントが無い状態で書いたもので、実際に動かした確認はまだしていない。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uranai-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: products/uranai-app/server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 依存を入れる
+        run: npm ci
+      - name: 計算とサーバーのテスト
+        run: npm test
+      - name: 必要な Secrets があるか確かめる
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ANTHROPIC_API_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::Secrets に $v が登録されていません"; exit 1; fi
+          done
+      - name: 回数制限用の KV を用意する（無ければ作る）
+        run: |
+          find_id() { npx wrangler kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>/(^|-)LIMITS$/.test(x.title));process.stdout.write(n?n.id:"")})'; }
+          ID="$(find_id)"
+          if [ -z "$ID" ]; then npx wrangler kv namespace create LIMITS; ID="$(find_id)"; fi
+          if [ -z "$ID" ]; then echo "::error::KV の ID を取得できませんでした"; exit 1; fi
+          sed -i "s/REPLACE_WITH_KV_ID/$ID/" wrangler.toml
+      - name: 公開する
+        run: npx wrangler deploy
+      - name: AI の鍵を Worker のシークレットに入れる
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: printf '%s' "$ANTHROPIC_API_KEY" | npx wrangler secret put ANTHROPIC_API_KEY

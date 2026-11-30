@@ -1,0 +1,21 @@
+# Cloudflare Workers の設定。画面（../public）と /api/* を1つの Worker で配信する。
+# デプロイの手順は ../README.md の「公開のしかた」。
+name = "sekai-uranai"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# 回数制限用の KV。id は `wrangler kv namespace create LIMITS` で出た値に置き換える
+# （GitHub Actions のデプロイでは、ワークフローが自動で作成・設定する）
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "REPLACE_WITH_KV_ID"
+
+[vars]
+MODEL = "claude-opus-5-5"   # 費用を下げるなら claude-sonnet-5-5 / claude-haiku-5-5（README の「費用」）
+PER_IP_DAILY = "20"         # 1人（IPアドレス）あたり1日の回数
+GLOBAL_DAILY = "300"        # 全体での1日の回数。これを超えると翌日（日本時間）まで AI を止める
