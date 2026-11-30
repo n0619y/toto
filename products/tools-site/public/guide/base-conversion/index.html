@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表｜くらしの計算機</title>
+<meta name="description" content="10進数を2進数・16進数に直す計算方法（割って余りを並べる）と、2進数・16進数を10進数に戻す方法、2進数4桁と16進数1桁の対応を、計算例と対応表つきで説明します。">
+<link rel="canonical" href="https://n0619y.github.io/toto/guide/base-conversion/">
+<meta property="og:url" content="https://n0619y.github.io/toto/guide/base-conversion/">
+<meta property="og:title" content="2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表">
+<meta property="og:description" content="10進数を2進数・16進数に直す計算方法（割って余りを並べる）と、2進数・16進数を10進数に戻す方法、2進数4桁と16進数1桁の対応を、計算例と対応表つきで説明します。">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="くらしの計算機">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary">
+<meta name="google-site-verification" content="kXR4mjLtOx2bFcD33kQdOkL4uXi5X_6MepuoaiukEuc">
+<meta name="theme-color" content="#fafaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151614" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/toto/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/toto/style.css"><script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表", "description": "10進数を2進数・16進数に直す計算方法（割って余りを並べる）と、2進数・16進数を10進数に戻す方法、2進数4桁と16進数1桁の対応を、計算例と対応表つきで説明します。", "url": "https://n0619y.github.io/toto/guide/base-conversion/", "mainEntityOfPage": "https://n0619y.github.io/toto/guide/base-conversion/", "inLanguage": "ja", "isPartOf": {"@type": "WebSite", "name": "くらしの計算機", "url": "https://n0619y.github.io/toto/"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "トップ", "item": "https://n0619y.github.io/toto/"}, {"@type": "ListItem", "position": 2, "name": "解説記事", "item": "https://n0619y.github.io/toto/guide/"}, {"@type": "ListItem", "position": 3, "name": "2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表", "item": "https://n0619y.github.io/toto/guide/base-conversion/"}]}</script>
+</head><body data-tool="">
+<header><a href="/toto/">くらしの計算機</a></header>
+<main><nav aria-label="パンくずリスト"><ol class="crumbs"><li><a href="/toto/">トップ</a></li><li><a href="/toto/guide/">解説記事</a></li><li aria-current="page">2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表</li></ol></nav><h1>2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表</h1><p>ふだん使っている数は、10になると桁が上がる10進数です。コンピューターの分野では、2進数や、それを短く書ける16進数も使われます。
+ここでは、10進数との変換のやり方をまとめます。</p>
+<h2>2進数・8進数・16進数とは</h2>
+<ul><li><b>2進数</b>: 0と1だけを使い、2になると桁が上がります。</li>
+<li><b>8進数</b>: 0〜7を使い、8になると桁が上がります。</li>
+<li><b>16進数</b>: 0〜9とA〜Fを使い、16になると桁が上がります。Aが10、Bが11、Cが12、Dが13、Eが14、Fが15です。</li></ul>
+<h2>10進数から2進数への変換のやり方</h2>
+<p>2で割って余りを書きとめ、商をまた2で割ります。商が0になるまで続け、余りを最後に出たものから順に並べます。13 の場合です。</p>
+<div class="card note"><table class="grid"><tr><th>割り算</th><th>商</th><th>余り</th></tr><tr><th>13 ÷ 2</th><td>6</td><td>1</td></tr><tr><th>6 ÷ 2</th><td>3</td><td>0</td></tr><tr><th>3 ÷ 2</th><td>1</td><td>1</td></tr><tr><th>1 ÷ 2</th><td>0</td><td>1</td></tr></table></div>
+<p>余りを下から読むと 1101 です。16進数に直すときは、2の代わりに16で割ります。255 の場合です。</p>
+<div class="card note"><table class="grid"><tr><th>割り算</th><th>商</th><th>余り</th></tr><tr><th>255 ÷ 16</th><td>15</td><td>15（F）</td></tr><tr><th>15 ÷ 16</th><td>0</td><td>15（F）</td></tr></table></div>
+<p>余りを下から読むと FF です。</p>
+<h2>2進数・16進数から10進数に戻す計算方法</h2>
+<p>各桁の数に、その桁の重みを掛けて足します。重みは右の桁から、2進数なら 1・2・4・8…、16進数なら 1・16・256…と増えます。</p>
+<ul><li>2進数の 1101: 1×8 ＋ 1×4 ＋ 0×2 ＋ 1×1 ＝ 13</li>
+<li>16進数の 3E8: 3×256 ＋ 14×16 ＋ 8×1 ＝ 1,000（Eは14）</li></ul>
+<h2>2進数4桁は16進数1桁</h2>
+<p>2進数の4桁は、ちょうど16進数の1桁にあたります。2進数を右から4桁ずつに区切り、それぞれを16進数の1桁に置き換えると変換できます。</p>
+<p>1010 1111 は、1010 が A、1111 が F なので、16進数では AF（10進数の175）です。</p>
+<h2>対応表</h2>
+<div class="card note"><table class="grid"><tr><th>10進数</th><th>2進数</th><th>8進数</th><th>16進数</th></tr><tr><th>10</th><td>1010</td><td>12</td><td>A</td></tr><tr><th>16</th><td>10000</td><td>20</td><td>10</td></tr><tr><th>100</th><td>1100100</td><td>144</td><td>64</td></tr><tr><th>255</th><td>11111111</td><td>377</td><td>FF</td></tr><tr><th>1000</th><td>1111101000</td><td>1750</td><td>3E8</td></tr></table></div>
+<h2>ツールで計算する手順</h2>
+<ol><li><a href="/toto/base-convert/">2進数・8進数・10進数・16進数 変換</a> を開き、数値を入れます。</li>
+<li>入れた数が何進数かを、10進数・2進数・8進数・16進数から選びます。</li></ol>
+<p>2進数・8進数・10進数・16進数の4つが同時に表示されます。</p>
+<h2>気をつけるところ</h2>
+<ul><li><b>同じ「10」でも値が違う</b>: 2進数の 10 は10進数の2、16進数の 10 は10進数の16です。何進数で書いた数かを書き添えると取り違えません。</li>
+<li><b>整数だけ</b>: ツールが変換できるのは整数です。小数は変換できません。</li>
+<li><b>負の数</b>: ツールは、先頭に - を付けたまま変換します。10進数の -5 は、2進数では -101 と表示されます。2の補数表現ではありません。</li>
+<li><b>16進数の英字</b>: 結果は大文字で表示されます。入力は小文字でもかまいません。</li></ul><h2>関連するツール</h2><ul class="tools"><li><a href="/toto/base-convert/"><b>2進数・8進数・10進数・16進数 変換</b><span>2進・8進・10進・16進の数を相互に変換します。桁数の多い大きな整数にも対応。</span></a></li></ul><h2>ほかの解説</h2><ul class="tools"><li><a href="/toto/guide/age-count/"><b>満年齢と数え年の違いと、計算のしかた</b><span>満年齢と数え年の数え方の違い、生まれ年と基準日から計算する式、誕生日の前後で2つの差が1歳か2歳に変わる理由を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/resume-years/"><b>履歴書の入学・卒業年の数え方（早生まれ・和暦と西暦）</b><span>生年月日から小学校〜大学の入学年・卒業年を出す数え方を、早生まれの扱い、和暦と西暦のそろえ方、改元のあった年の書き方とあわせて、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/discount-vs-points/"><b>「◯%オフ」と「◯%ポイント還元」の違いと、実質価格の計算</b><span>同じ率でも、値引きとポイント還元では支払う額と得になる割合が違います。支払額・もらえるポイント・実質価格の出し方と、割引と還元が重なるときの計算を、例つきで説明します。</span></a></li><li><a href="/toto/guide/percent-basics/"><b>割合（パーセント）の計算: 何%か・◯%はいくつか・増減率の出し方</b><span>「AはBの何%か」「AのB%はいくつか」「AからBへ何%増えたか」の3つの式と、増減率で間違えやすい点（元にする数、%とポイントの違い）を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/days-count/"><b>日数計算のやり方: 初日を含む・含まないの違いと、◯日後の日付の数え方</b><span>2つの日付の間の日数を数えるときの「初日を含む・含まない」の違い、◯日後と◯日目のずれ、曜日の求め方、うるう年で日数が変わる点を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/warikan-rounding/"><b>割り勘の計算方法: 端数の切り上げ方と、おつりの出し方</b><span>合計金額を人数で割ったときに出る端数を、10円・100円・500円などの単位で切り上げて集める計算方法と、余ったおつりの出し方、1人だけ多く払うときの計算を、例つきで説明します。</span></a></li><li><a href="/toto/guide/time-addition/"><b>時間の足し算・引き算のやり方: 分に直す計算方法と、勤務時間の出し方</b><span>「1時間30分＋2時間45分」のような時間の足し算・引き算を分に直して計算する方法と、開始〜終了から休憩を引いた時間の出し方、7時間30分と7.5時間の違いを、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/wage-convert/"><b>時給から月給・年収を計算する方法（時給・日給・月給・年収の換算）</b><span>時給・日給・月給・年収を互いに換算する計算式と、1日の労働時間と月の勤務日数の置き方で結果がどれだけ変わるかを、計算例つきで説明します。税金などを引く前の額面の計算です。</span></a></li><li><a href="/toto/guide/aspect-ratio/"><b>アスペクト比の計算方法: 16:9・4:3の求め方と、比率を保ったサイズ変更</b><span>画像や画面の幅と高さからアスペクト比（16:9、4:3 など）を求める計算方法と、比率を保ったまま幅や高さを変えるときの式、整数に丸めたときのずれを、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/grading-cost/"><b>鑑定に出すときの1枚あたり費用の数え方</b><span>鑑定料・往復送料・輸入時にかかる費用・諸経費を、1枚あたりに直して足す考え方を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/break-even/"><b>損益分岐の仕入れ値と、グレードが下振れしたときの損益の見方</b><span>期待売値から費用を引いて損益分岐の仕入れ値を出す考え方と、PSA9以下だった場合の損益の見方、期待値で考える意味と限界を説明します。</span></a></li><li><a href="/toto/guide/records/"><b>鑑定転売の記録の付け方（1枚ごとに何を残すか）</b><span>カード1枚を1行で記録するときに、どの項目を残しておくと注文別・月別・グレード別に後で集計できるかを説明します。</span></a></li><li><a href="/toto/guide/net-proceeds/"><b>フリマと買取、どちらが手取りが多いかの比べ方</b><span>同じカードをフリマで売る場合と買取に出す場合を、手数料と送料を引いた手取りで比べる考え方と、手取りが同じになる買取率の出し方を、計算例つきで説明します。</span></a></li></ul></main>
+<footer><a href="/toto/">ツール一覧</a> ・ <a href="/toto/born/">生まれ年の早見表</a> ・ <a href="/toto/era/">和暦の年の早見</a> ・ <a href="/toto/guide/">解説記事</a> ・ <a href="/toto/privacy/">プライバシーポリシー・運営者情報</a><br>
+計算結果は参考値です。重要な判断の前には公式の情報でご確認ください。</footer>
+<script type="module" src="/toto/app.js"></script>
+</body></html>

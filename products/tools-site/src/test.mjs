@@ -521,4 +521,45 @@ assert.deepEqual(L.discount(10000, 20, 0), { pay: 8000, saved: 2000, points: 0, 
 assert.deepEqual(L.discount(10000, 0, 20), { pay: 10000, saved: 0, points: 2000, effective: 8000 });
 assert.deepEqual(L.discount(10000, 20, 10), { pay: 8000, saved: 2000, points: 800, effective: 7200 });
 assert.deepEqual([L.percentOf(30, 120), L.percentage(120, 30), L.changeRate(80, 100), L.changeRate(100, 80), L.changeRate(10, 15)], [25, 36, 25, -20, 50]);
+// 解説記事の計算例（追加分: 日数・割り勘・時間・時給換算・アスペクト比・進数変換。build.py が Python で出している数字と同じ値になること）
+const span = (a, b) => { const s = L.daySpan(a, b); return [s.days, s.inclusive, s.weeks, s.rest]; };
+assert.deepEqual([[2026, 4, 1], [2026, 4, 10], [2026, 5, 1], [2027, 4, 1]].map((b) => span([2026, 4, 1], b)),
+  [[0, 1, 0, 0], [9, 10, 1, 2], [30, 31, 4, 2], [365, 366, 52, 1]]);
+assert.deepEqual([L.addDays([2026, 4, 1], 100), L.addDays([2026, 4, 1], 99)], [[2026, 7, 10], [2026, 7, 9]]);   // 100日後と、1日目から数えた100日目
+assert.deepEqual([[2026, 4, 1], [2026, 7, 10], [2026, 7, 9]].map(L.weekday), ["水", "金", "木"]);
+assert.deepEqual([[[2026, 2, 1], [2026, 3, 1]], [[2028, 2, 1], [2028, 3, 1]], [[2026, 4, 1], [2027, 4, 1]], [[2027, 4, 1], [2028, 4, 1]]].map(([a, b]) => L.daysBetween(a, b)),
+  [28, 29, 365, 366]);
+assert.deepEqual(L.addDays([2026, 5, 1], 30), [2026, 5, 31]);
+assert.deepEqual([1, 10, 100, 500, 1000].map((u) => L.splitBill(10000, 3, u)),
+  [{ each: 3334, surplus: 2 }, { each: 3340, surplus: 20 }, { each: 3400, surplus: 200 }, { each: 3500, surplus: 500 }, { each: 4000, surplus: 2000 }]);
+assert.equal(Math.floor(10000 / 3) * 3, 9999);   // 切り捨てて集めると1円足りない
+assert.deepEqual(L.splitBill(20000 - 5000, 5 - 1, 100), { each: 3800, surplus: 200 });   // 5人のうち1人が5,000円を払う例
+const n6 = (v) => Number(v.toPrecision(12)).toLocaleString("ja-JP", { maximumFractionDigits: 6 });   // src/app.js の n6 と同じ
+assert.deepEqual(["1:30", "2:45", "0:50"].map(L.parseDuration), [90, 165, 50]);
+assert.deepEqual(L.sumDurations("1:30\n2:45\n0:50"), { total: 305, count: 3, bad: [] });
+assert.deepEqual([L.formatDuration(305), n6(305 / 60)], ["5:05", "5.083333"]);
+assert.deepEqual([L.sumDurations("1:30\n2:45\n0:50\n-0:15").total, L.formatDuration(290)], [290, "4:50"]);
+const hmm = (s) => L.parseDuration(s);
+assert.deepEqual(L.timeDiff(hmm("9:00"), hmm("17:30"), 60), { minutes: 510, work: 450, overnight: false });
+assert.deepEqual(L.timeDiff(hmm("22:00"), hmm("6:00"), 60), { minutes: 480, work: 420, overnight: true });
+assert.deepEqual([510, 450, 480, 420].map(L.formatDuration), ["8:30", "7:30", "8:00", "7:00"]);
+assert.deepEqual(["0:15", "0:20", "0:30", "0:45", "7:30"].map((s) => n6(hmm(s) / 60)), ["0.25", "0.333333", "0.5", "0.75", "7.5"]);
+assert.deepEqual([L.sumDurations(Array(5).fill("7:30").join("\n")).total, L.formatDuration(2250), n6(2250 / 60)], [2250, "37:30", "37.5"]);
+assert.deepEqual(L.wageConvert(1500, "hour", 8, 20), { hourly: 1500, daily: 12000, monthly: 240000, yearly: 2880000 });
+const wy4 = L.wageConvert(4000000, "year", 8, 20);
+assert.deepEqual([wy4.monthly, wy4.daily, wy4.hourly].map(Math.round), [333333, 16667, 2083]);
+assert.deepEqual([20, 21, 22].map((d) => Math.round(L.wageConvert(250000, "month", 8, d).hourly)), [1563, 1488, 1420]);
+const ar = (w, h) => { const r = L.aspectRatio(w, h); return [w / r.rw, `${r.rw}:${r.rh}`, n6(r.decimal)]; };   // 最大公約数・比率・幅÷高さ
+assert.deepEqual([[1920, 1080], [1280, 720], [1024, 768], [1080, 1080], [1080, 1920], [1366, 768]].map(([w, h]) => ar(w, h)),
+  [[120, "16:9", "1.777778"], [80, "16:9", "1.777778"], [256, "4:3", "1.333333"], [1080, "1:1", "1"], [120, "9:16", "0.5625"], [2, "683:384", "1.778646"]]);
+assert.deepEqual([1280, 800, 1000].map((width) => L.aspectScale(1920, 1080, { width })), [720, 450, 562.5]);
+assert.equal(Math.round(562.5), 563);
+const w600 = L.aspectScale(1920, 1080, { height: 600 });
+assert.deepEqual([n6(Number(w600.toFixed(2))), Math.round(w600)], ["1,066.67", 1067]);
+assert.deepEqual([ar(1000, 563)[2], ar(16, 9)[2]], ["1.776199", "1.777778"]);
+assert.deepEqual([10, 16, 100, 255, 1000].map((n) => { const r = L.baseConvert(String(n), 10); return [r[2], r[8], r[16]]; }),
+  [["1010", "12", "A"], ["10000", "20", "10"], ["1100100", "144", "64"], ["11111111", "377", "FF"], ["1111101000", "1750", "3E8"]]);
+assert.deepEqual([L.baseConvert("13", 10)[2], L.baseConvert("1101", 2)[10], L.baseConvert("3E8", 16)[10], L.baseConvert("ff", 16)[10]], ["1101", "13", "1000", "255"]);
+assert.deepEqual([L.baseConvert("10101111", 2)[16], L.baseConvert("AF", 16)[10], L.baseConvert("1010", 2)[16], L.baseConvert("1111", 2)[16]], ["AF", "175", "A", "F"]);
+assert.deepEqual([L.baseConvert("10", 2)[10], L.baseConvert("10", 16)[10], L.baseConvert("-5", 10)[2]], ["2", "16", "-101"]);
 console.log("lib ok");
