@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| TotoCombo.mq4  v0.3                                              |
+//| TotoCombo.mq4  v0.31                                             |
 //| 短期(5分足など)の押し目・戻りと、中期(1時間足)の押し目・戻りを   |
 //| 1つの EA で動かす。どちらも上位足の流れの向きにだけ入る。          |
 //|  - チャートは短期の足(既定は M5)に入れる                          |
@@ -9,7 +9,7 @@
 //| 利益を保証するものではない。必ずデモ口座で確かめてから使うこと。   |
 //+------------------------------------------------------------------+
 #property strict
-#property version   "1.03"
+#property version   "1.04"
 #property description "Scalp pullback (M5) + mid-term pullback (H1), both with higher-timeframe trend"
 
 //---- 資金管理
@@ -97,14 +97,16 @@ void OnTick()
    g_lastScalpBar = sb;
    g_lastMidBar = mb;
 
-   if(iBars(NULL, PERIOD_H4) < TrendSlowEma + 20 || iBars(NULL, PERIOD_H1) < TrendSlowEma + 20 || iBars(NULL, ScalpTF) < 100) return;
+   if(iBars(NULL, PERIOD_H4) < TrendSlowEma + 20 || iBars(NULL, PERIOD_H1) < TrendSlowEma + 20) return;
+   // 短期足のデータは、短期を使うときだけ必要(中期だけの検証で、短期足のデータが無い期間を止めないため)
+   bool scalpReady = (iBars(NULL, ScalpTF) >= 100);
 
    if(newScalp) ManageScalp();
    if(newMid)   ManageMid();
 
    if(!CommonEntryAllowed()) return;
 
-   if(UseScalp && newScalp && CountPositions(MAGIC_SCALP) == 0 && !Paused(MAGIC_SCALP)) TryScalp();
+   if(UseScalp && scalpReady && newScalp && CountPositions(MAGIC_SCALP) == 0 && !Paused(MAGIC_SCALP)) TryScalp();
    if(UseMid   && newMid   && CountPositions(MAGIC_MID)   == 0 && !Paused(MAGIC_MID))   TryMid();
 }
 
