@@ -1,0 +1,11 @@
+{
+  "name": "世界の占い",
+  "short_name": "世界の占い",
+  "description": "世界中の占いを、成り立ちと一緒に。",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#100f24",
+  "theme_color": "#14122b",
+  "lang": "ja",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

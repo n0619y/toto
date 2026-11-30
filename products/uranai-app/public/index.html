@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>世界の占い｜世界中の占いをひとつのアプリで</title>
+<meta name="description" content="タロット、易、マヤ暦、ルーン、ミャンマーの八曜日、ジャワのウェトンなど、世界各地の占いを成り立ちと一緒に楽しめるアプリ。結果はAIが読み解きます。">
+<meta name="theme-color" content="#14122b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <p class="eyebrow">World Divination Atlas</p>
+  <h1>世界の占い</h1>
+  <p class="lead">世界中の占いを、成り立ちと一緒に。<br>選んで、引いて、<span id="aiLabel">読み解きます</span>。</p>
+  <p class="status" id="status" hidden></p>
+</header>
+
+<main>
+  <section class="card profile" aria-labelledby="profTitle">
+    <h2 id="profTitle">あなたのこと</h2>
+    <div class="fields">
+      <label>生年月日
+        <input type="date" id="birth" min="1900-01-01" max="2100-12-31" autocomplete="bday">
+      </label>
+      <label>血液型
+        <select id="blood"><option value="">選ばない</option><option>A</option><option>B</option><option>O</option><option>AB</option></select>
+      </label>
+    </div>
+    <label class="wide">相談したいこと（なくても占えます）
+      <input type="text" id="question" maxlength="200" placeholder="例: 新しい仕事を始めるか迷っている">
+    </label>
+    <p class="hint">生年月日と血液型はこの端末にだけ保存します。</p>
+  </section>
+
+  <section aria-labelledby="listTitle">
+    <div class="listhead">
+      <h2 id="listTitle">占いを選ぶ</h2>
+      <label class="toggle"><input type="checkbox" id="onlyPlay"> 占えるものだけ</label>
+    </div>
+    <div class="chips" id="chips" role="tablist" aria-label="地域"></div>
+    <p class="count" id="count"></p>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="card history" id="history" hidden aria-labelledby="histTitle">
+    <h2 id="histTitle">今日の結果</h2>
+    <ul id="histList"></ul>
+    <button type="button" class="btn primary" id="compare" hidden>世界の占いを見比べる</button>
+    <p class="hint" id="compareHint" hidden>2つ以上占うと、違う文化の占いが共通して指していることをAIがまとめます（新しい順に5つまで）。</p>
+  </section>
+</main>
+
+<footer>
+  <p>このアプリは娯楽です。結果は、健康・お金・法律・進路などの判断の根拠にはなりません。</p>
+  <p>AIの読み解きを使うとき、占いの種類・生年月日・引いた結果・相談の文・選んだ写真をサーバー経由でAIに送ります。このアプリはそれらを保存しません。</p>
+  <p>「図鑑」の占いは、いまも続く信仰の儀礼であるなどの理由で、紹介だけにしています。</p>
+</footer>
+
+<dialog id="dlg" aria-labelledby="dName">
+  <form method="dialog" class="dlghead">
+    <button class="close" aria-label="閉じる">×</button>
+  </form>
+  <div class="dlgbody">
+    <p class="dicon" id="dIcon" aria-hidden="true"></p>
+    <h2 id="dName"></h2>
+    <p class="place" id="dPlace"></p>
+    <h3>成り立ち</h3>
+    <p id="dOrigin"></p>
+    <p class="why" id="dWhy" hidden></p>
+
+    <div id="dAction" class="action"></div>
+
+    <div id="dResult" hidden>
+      <h3>出た結果</h3>
+      <p class="rtitle" id="rTitle"></p>
+      <dl id="rFacts"></dl>
+      <ul class="keys" id="rKeys"></ul>
+      <p class="note" id="rNote"></p>
+      <h3 id="rReadHead">読み解き</h3>
+      <div class="reading" id="rReading" aria-live="polite"></div>
+      <div class="again"><button type="button" class="btn" id="again">もう一度</button></div>
+    </div>
+  </div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
