@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| TotoGuard.mq4  v0.1                                              |
+//| TotoGuard.mq4  v0.2 (日足での順張りを既定にした版)                |
 //| 方針: 負けを小さく固定し、相場の状態に合った単純な手法だけを動かす |
 //|  - 1回の損失を資金の一定割合に固定して枚数を決める                 |
 //|  - 日次・全体の損失上限、スプレッド、連敗、週末の安全装置          |
@@ -8,26 +8,27 @@
 //| 利益を保証するものではない。必ずデモ口座で確かめてから使うこと。   |
 //+------------------------------------------------------------------+
 #property strict
-#property version   "0.10"
+#property version   "1.02"
 #property description "Risk-first EA: regime filter + trend breakout / range reversion"
 
 //---- 資金管理
 input double RiskPercent        = 0.5;   // 1回の損失の上限(資金に対する%)
 input double MaxDailyLossPct    = 2.0;   // 1日の損失の上限(%)。超えたらその日は新規なし
 input double MaxTotalDDPct      = 15.0;  // 最高額からの下落の上限(%)。超えたら全決済して停止
-input double MaxLots            = 5.0;   // 1回の枚数の上限
+input double MaxLots            = 100.0; // 1回の枚数の上限(損失の割合で決めた枚数が優先。これは保険)
 input bool   SkipIfBelowMinLot  = true;  // 最小枚数でも損失上限を超えるときは見送る
 //---- 安全装置
-input int    MaxSpreadPoints    = 30;    // これより広いスプレッドでは新規なし(ポイント)
+input int    MaxSpreadPoints    = 0;     // これより広いスプレッドでは新規なし(ポイント)。0 で使わない
+input double MaxSpreadAtrPct    = 10.0;  // スプレッドが値動きの幅(ATR)のこの%を超えたら新規なし。0 で使わない
 input int    SlippagePoints     = 20;    // 許す約定のずれ(ポイント)
 input int    MaxConsecLosses    = 4;     // 連敗がこの回数に達したら休む
 input int    PauseHoursAfterLosses = 24; // 連敗後に休む時間
-input int    StartHour          = 2;     // 新規を許す開始時刻(サーバー時間)
-input int    EndHour            = 22;    // 新規を許す終了時刻(サーバー時間)
-input int    FridayStopHour     = 18;    // 金曜はこの時刻以降、新規なし
+input int    StartHour          = 0;     // 新規を許す開始時刻(サーバー時間)。日足では 0 のままにする
+input int    EndHour            = 24;    // 新規を許す終了時刻(サーバー時間)。日足では 24 のままにする
+input int    FridayStopHour     = 24;    // 金曜はこの時刻以降、新規なし(24 で使わない)
 input bool   CloseAllOnFriday   = false; // 金曜の停止時刻に全決済する
 //---- 相場の判定(上位足の ADX)
-input ENUM_TIMEFRAMES RegimeTF  = PERIOD_H4;
+input ENUM_TIMEFRAMES RegimeTF  = PERIOD_W1;
 input int    AdxPeriod          = 14;
 input double AdxTrendMin        = 25.0;  // これ以上ならトレンド
 input double AdxRangeMax        = 20.0;  // これ以下ならもみ合い
@@ -39,7 +40,7 @@ input double TrendSlAtr         = 2.0;   // 損切り幅(ATR の何倍)
 input double TrendTrailAtr      = 3.0;   // 追いかける損切り幅(ATR の何倍)
 input int    TrendExitBars      = 10;    // 逆側の何本抜けで手じまうか
 //---- 手法B: もみ合いでの逆張り
-input bool   UseRange           = true;
+input bool   UseRange           = false; // 1時間足の検証で負けが続いたため、既定では使わない
 input int    BandPeriod         = 20;
 input double BandDev            = 2.0;
 input int    RsiPeriod          = 14;
@@ -157,7 +158,12 @@ bool EntryAllowed(string &why)
 {
    if(!IsTradeAllowed())                         { why = "trade not allowed"; return(false); }
    double spread = (Ask - Bid) / Point;
-   if(spread > MaxSpreadPoints)                  { why = "spread"; return(false); }
+   if(MaxSpreadPoints > 0 && spread > MaxSpreadPoints) { why = "spread"; return(false); }
+   if(MaxSpreadAtrPct > 0)
+   {
+      double atrNow = iATR(NULL, 0, AtrPeriod, 1);
+      if(atrNow > 0 && (Ask - Bid) > atrNow * MaxSpreadAtrPct / 100.0) { why = "spread vs atr"; return(false); }
+   }
    int h = Hour();
    if(StartHour <= EndHour) { if(h < StartHour || h >= EndHour) { why = "hours"; return(false); } }
    else                     { if(h < StartHour && h >= EndHour) { why = "hours"; return(false); } }
