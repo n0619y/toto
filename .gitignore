@@ -45,3 +45,6 @@ products/tools-site/kaitori-data/prices.json
 
 # 並行作業用の一時的な作業コピー
 .claude/worktrees/
+
+# 業者の価格データは入れない
+fx-ea/research/*.csv
