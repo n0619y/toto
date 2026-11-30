@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか｜くらしの計算機</title>
+<meta name="description" content="ランダムに作ったパスワードが何通りあるかを、使う文字の数と長さから求める計算方法と、長さを1文字のばす場合と文字の種類を増やす場合の違いを、計算例つきで説明します。">
+<link rel="canonical" href="https://n0619y.github.io/toto/guide/password-combinations/">
+<meta property="og:url" content="https://n0619y.github.io/toto/guide/password-combinations/">
+<meta property="og:title" content="パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか">
+<meta property="og:description" content="ランダムに作ったパスワードが何通りあるかを、使う文字の数と長さから求める計算方法と、長さを1文字のばす場合と文字の種類を増やす場合の違いを、計算例つきで説明します。">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="くらしの計算機">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary">
+<meta name="google-site-verification" content="kXR4mjLtOx2bFcD33kQdOkL4uXi5X_6MepuoaiukEuc">
+<meta name="theme-color" content="#fafaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151614" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/toto/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/toto/style.css"><script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか", "description": "ランダムに作ったパスワードが何通りあるかを、使う文字の数と長さから求める計算方法と、長さを1文字のばす場合と文字の種類を増やす場合の違いを、計算例つきで説明します。", "url": "https://n0619y.github.io/toto/guide/password-combinations/", "mainEntityOfPage": "https://n0619y.github.io/toto/guide/password-combinations/", "inLanguage": "ja", "isPartOf": {"@type": "WebSite", "name": "くらしの計算機", "url": "https://n0619y.github.io/toto/"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "トップ", "item": "https://n0619y.github.io/toto/"}, {"@type": "ListItem", "position": 2, "name": "解説記事", "item": "https://n0619y.github.io/toto/guide/"}, {"@type": "ListItem", "position": 3, "name": "パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか", "item": "https://n0619y.github.io/toto/guide/password-combinations/"}]}</script>
+</head><body data-tool="">
+<header><a href="/toto/">くらしの計算機</a></header>
+<main><nav aria-label="パンくずリスト"><ol class="crumbs"><li><a href="/toto/">トップ</a></li><li><a href="/toto/guide/">解説記事</a></li><li aria-current="page">パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか</li></ol></nav><h1>パスワードの組み合わせの数の計算方法: 長さと文字の種類で何通りになるか</h1><p>ランダムに作ったパスワードが何通りあるかは、使う文字の数と長さから計算できます。
+ここでは、その計算のしかたと、長さや文字の種類を変えたときに数がどう変わるかをまとめます。安全かどうかを判定する記事ではなく、数の計算だけを扱います。</p>
+<h2>組み合わせの数の計算式</h2>
+<div class="card note"><p>組み合わせの数 ＝ 使う文字の数を、長さの回数だけ掛けた数（文字の数<sup>長さ</sup>）</p></div>
+<p>数字（0〜9の10種類）だけの4桁なら、10 × 10 × 10 × 10 ＝ 10,000通りです。0000 から 9999 までの数と同じです。
+1文字のばすと、組み合わせの数は「使う文字の数」倍になります。</p>
+<h2>ツールが使う文字の数</h2>
+<p><a href="/toto/password/">パスワード生成</a> は、見間違えやすい文字を除いた次の文字を使います。</p>
+<div class="card note"><table class="grid"><tr><th>種類</th><th>使う文字</th><th>数</th></tr><tr><th>英小文字</th><td>a〜z から l を除く</td><td>25種類</td></tr><tr><th>英大文字</th><td>A〜Z から I・O を除く</td><td>24種類</td></tr><tr><th>数字</th><td>0〜9 から 0・1 を除く</td><td>8種類</td></tr><tr><th>記号</th><td>! # $ % &amp; * + - = ? @ _</td><td>12種類</td></tr></table></div>
+<p>初期設定（英小文字・英大文字・数字）では57種類、記号も選ぶと69種類です。</p>
+<h2>長さで変わる数</h2>
+<p>57種類の文字を使う場合です。数が大きいので、「約1.2×10<sup>28</sup>」のように、上から2桁と桁の大きさで書いています。
+10<sup>28</sup> は、1のあとに0が28個並ぶ数です。</p>
+<div class="card note"><table class="grid"><tr><th>長さ</th><th>組み合わせの数</th><th>桁数</th></tr><tr><th>8文字</th><td>約1.1×10<sup>14</sup></td><td>15桁</td></tr><tr><th>12文字</th><td>約1.2×10<sup>21</sup></td><td>22桁</td></tr><tr><th>16文字</th><td>約1.2×10<sup>28</sup></td><td>29桁</td></tr><tr><th>20文字</th><td>約1.3×10<sup>35</sup></td><td>36桁</td></tr><tr><th>24文字</th><td>約1.4×10<sup>42</sup></td><td>43桁</td></tr></table></div>
+<h2>文字の種類で変わる数</h2>
+<p>長さを16文字（ツールの初期値）にそろえた場合です。</p>
+<div class="card note"><table class="grid"><tr><th>使う文字</th><th>文字の数</th><th>組み合わせの数</th></tr><tr><th>数字だけ</th><td>8種類</td><td>約2.8×10<sup>14</sup></td></tr><tr><th>英小文字だけ</th><td>25種類</td><td>約2.3×10<sup>22</sup></td></tr><tr><th>英小文字＋英大文字</th><td>49種類</td><td>約1.1×10<sup>27</sup></td></tr><tr><th>英小文字＋英大文字＋数字</th><td>57種類</td><td>約1.2×10<sup>28</sup></td></tr><tr><th>4種類すべて</th><td>69種類</td><td>約2.6×10<sup>29</sup></td></tr></table></div>
+<h2>長さをのばす場合と、種類を増やす場合</h2>
+<p>16文字のままで記号を足して57種類から69種類にすると、組み合わせの数は約21.3倍になります。
+57種類のままで1文字のばして17文字にすると、57倍になります。</p>
+<p>文字の種類が少なくても、長さがあれば数は大きくなります。英小文字だけ（25種類）の20文字は約9.1×10<sup>27</sup>で、
+4種類すべて（69種類）を使った12文字の約1.2×10<sup>22</sup>より大きい数です。</p>
+<h2>見間違えやすい文字を除いた影響</h2>
+<p>英字と数字をすべて使うと62種類です。ツールは l・I・O・0・1 の5文字を除いているので、57種類になります。
+16文字の場合、組み合わせの数は62種類のときの約3.8分の1です。1文字のばすと57倍になるので、この差は1文字ぶんより小さいことになります。</p>
+<h2>「各種類を1文字以上」の条件</h2>
+<p>ツールは、選んだ種類の文字がそれぞれ1文字以上入るまで作り直します。この条件を満たす並びは、全体より少なくなります。</p>
+<div class="card note"><table class="grid"><tr><th>設定</th><th>条件を満たす並びの割合</th></tr><tr><th>16文字・3種類（初期設定）</th><td>約91.1%</td></tr><tr><th>8文字・4種類すべて</th><td>約43.1%</td></tr></table></div>
+<p>ツールが実際に作る並びの数は、上の表の組み合わせの数に、この割合を掛けた数です。条件を満たす並びは、どれも同じ確率で選ばれます。</p>
+<h2>ツールで生成する手順</h2>
+<ol><li><a href="/toto/password/">パスワード生成</a> を開きます。開いた時点で、1つ生成されています。</li>
+<li>長さ（4〜64）と、使う文字の種類を選びます。</li>
+<li>「生成する」を押すたびに、新しいものに変わります。「コピー」で写せます。</li></ol>
+<h2>気をつけるところ</h2>
+<ul><li><b>ランダムに選んだ場合の数</b>: ここでの数は、どの文字も同じ確率で選ばれる場合のものです。単語や日付をもとに人が考えた文字列には当てはまりません。</li>
+<li><b>数は目安の1つ</b>: 組み合わせの数は、候補の多さを表すだけです。必要な長さや文字の種類は、利用先の案内に従ってください。</li>
+<li><b>使える記号</b>: 利用先によって、使える記号が決まっていることがあります。記号が使えないときは、記号のチェックを外します。</li>
+<li><b>保存はされない</b>: 生成した結果はブラウザの中だけにあり、外部には送信・保存されません。</li></ul>
+<p>この記事は組み合わせの数の計算を説明するもので、セキュリティについての助言ではありません。</p><h2>関連するツール</h2><ul class="tools"><li><a href="/toto/password/"><b>パスワード生成</b><span>安全なランダムパスワードをブラウザ内で生成します。長さと文字の種類を選べます。</span></a></li></ul><h2>ほかの解説</h2><ul class="tools"><li><a href="/toto/guide/age-count/"><b>満年齢と数え年の違いと、計算のしかた</b><span>満年齢と数え年の数え方の違い、生まれ年と基準日から計算する式、誕生日の前後で2つの差が1歳か2歳に変わる理由を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/resume-years/"><b>履歴書の入学・卒業年の数え方（早生まれ・和暦と西暦）</b><span>生年月日から小学校〜大学の入学年・卒業年を出す数え方を、早生まれの扱い、和暦と西暦のそろえ方、改元のあった年の書き方とあわせて、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/discount-vs-points/"><b>「◯%オフ」と「◯%ポイント還元」の違いと、実質価格の計算</b><span>同じ率でも、値引きとポイント還元では支払う額と得になる割合が違います。支払額・もらえるポイント・実質価格の出し方と、割引と還元が重なるときの計算を、例つきで説明します。</span></a></li><li><a href="/toto/guide/percent-basics/"><b>割合（パーセント）の計算: 何%か・◯%はいくつか・増減率の出し方</b><span>「AはBの何%か」「AのB%はいくつか」「AからBへ何%増えたか」の3つの式と、増減率で間違えやすい点（元にする数、%とポイントの違い）を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/days-count/"><b>日数計算のやり方: 初日を含む・含まないの違いと、◯日後の日付の数え方</b><span>2つの日付の間の日数を数えるときの「初日を含む・含まない」の違い、◯日後と◯日目のずれ、曜日の求め方、うるう年で日数が変わる点を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/warikan-rounding/"><b>割り勘の計算方法: 端数の切り上げ方と、おつりの出し方</b><span>合計金額を人数で割ったときに出る端数を、10円・100円・500円などの単位で切り上げて集める計算方法と、余ったおつりの出し方、1人だけ多く払うときの計算を、例つきで説明します。</span></a></li><li><a href="/toto/guide/time-addition/"><b>時間の足し算・引き算のやり方: 分に直す計算方法と、勤務時間の出し方</b><span>「1時間30分＋2時間45分」のような時間の足し算・引き算を分に直して計算する方法と、開始〜終了から休憩を引いた時間の出し方、7時間30分と7.5時間の違いを、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/wage-convert/"><b>時給から月給・年収を計算する方法（時給・日給・月給・年収の換算）</b><span>時給・日給・月給・年収を互いに換算する計算式と、1日の労働時間と月の勤務日数の置き方で結果がどれだけ変わるかを、計算例つきで説明します。税金などを引く前の額面の計算です。</span></a></li><li><a href="/toto/guide/aspect-ratio/"><b>アスペクト比の計算方法: 16:9・4:3の求め方と、比率を保ったサイズ変更</b><span>画像や画面の幅と高さからアスペクト比（16:9、4:3 など）を求める計算方法と、比率を保ったまま幅や高さを変えるときの式、整数に丸めたときのずれを、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/base-conversion/"><b>2進数・16進数の変換のやり方: 10進数から直す計算方法と対応表</b><span>10進数を2進数・16進数に直す計算方法（割って余りを並べる）と、2進数・16進数を10進数に戻す方法、2進数4桁と16進数1桁の対応を、計算例と対応表つきで説明します。</span></a></li><li><a href="/toto/guide/text-count/"><b>文字数の数え方: 空白・改行を含む・含まないの違いと、原稿用紙の枚数・バイト数</b><span>文章の文字数を数えるときの「空白・改行を含む・含まない」の違い、400字詰め原稿用紙の枚数への換算、文字数とバイト数の違い、絵文字の数え方を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/tsubo-sqm/"><b>坪と平米（㎡）の換算のやり方: 計算式と早見表、インチとセンチの換算</b><span>坪を平米（㎡）に、平米を坪に直す計算式と早見表、1坪が約3.3㎡になる理由、インチ・フィートとセンチ、ポンド・オンスとグラムの換算を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/zenkaku-hankaku/"><b>全角と半角の違いとは: 英数字・記号を変換するやり方と、変換されない文字</b><span>全角と半角の違い、全角の英数字・記号と半角の対応のしくみ、まとめて変換するやり方、カタカナや長音・波ダッシュなど変換されない文字を、変換例つきで説明します。</span></a></li><li><a href="/toto/guide/grading-cost/"><b>鑑定に出すときの1枚あたり費用の数え方</b><span>鑑定料・往復送料・輸入時にかかる費用・諸経費を、1枚あたりに直して足す考え方を、計算例つきで説明します。</span></a></li><li><a href="/toto/guide/break-even/"><b>損益分岐の仕入れ値と、グレードが下振れしたときの損益の見方</b><span>期待売値から費用を引いて損益分岐の仕入れ値を出す考え方と、PSA9以下だった場合の損益の見方、期待値で考える意味と限界を説明します。</span></a></li><li><a href="/toto/guide/records/"><b>鑑定転売の記録の付け方（1枚ごとに何を残すか）</b><span>カード1枚を1行で記録するときに、どの項目を残しておくと注文別・月別・グレード別に後で集計できるかを説明します。</span></a></li><li><a href="/toto/guide/net-proceeds/"><b>フリマと買取、どちらが手取りが多いかの比べ方</b><span>同じカードをフリマで売る場合と買取に出す場合を、手数料と送料を引いた手取りで比べる考え方と、手取りが同じになる買取率の出し方を、計算例つきで説明します。</span></a></li></ul></main>
+<footer><a href="/toto/">ツール一覧</a> ・ <a href="/toto/born/">生まれ年の早見表</a> ・ <a href="/toto/era/">和暦の年の早見</a> ・ <a href="/toto/guide/">解説記事</a> ・ <a href="/toto/privacy/">プライバシーポリシー・運営者情報</a><br>
+計算結果は参考値です。重要な判断の前には公式の情報でご確認ください。</footer>
+<script type="module" src="/toto/app.js"></script>
+</body></html>

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as L from "./lib.js";
 
 assert.equal(L.toWareki(2019, 4, 30).label, "平成31年");
@@ -562,4 +563,79 @@ assert.deepEqual([10, 16, 100, 255, 1000].map((n) => { const r = L.baseConvert(S
 assert.deepEqual([L.baseConvert("13", 10)[2], L.baseConvert("1101", 2)[10], L.baseConvert("3E8", 16)[10], L.baseConvert("ff", 16)[10]], ["1101", "13", "1000", "255"]);
 assert.deepEqual([L.baseConvert("10101111", 2)[16], L.baseConvert("AF", 16)[10], L.baseConvert("1010", 2)[16], L.baseConvert("1111", 2)[16]], ["AF", "175", "A", "F"]);
 assert.deepEqual([L.baseConvert("10", 2)[10], L.baseConvert("10", 16)[10], L.baseConvert("-5", 10)[2]], ["2", "16", "-101"]);
+// 解説記事の計算例（追加分2: 文字数・単位換算・全角半角・パスワードの組み合わせの数。build.py が Python で出している数字と同じ値になること）
+assert.deepEqual(L.countText("文字数を 数える\n例の文です。"), { all: 15, noSpace: 13, lines: 2, bytes: 41, pages: 1 });
+assert.deepEqual([400, 401, 800, 1200, 2000].map((n) => L.countText("あ".repeat(n)).pages), [1, 2, 2, 3, 5]);
+assert.equal(L.countText("あ".repeat(400) + "\n").pages, 1);          // 改行は原稿用紙の文字数に入れない
+assert.equal(L.countText("あ ".repeat(200) + "あ").pages, 2);         // スペースは1文字として数える（401文字）
+assert.deepEqual(["A", "Ａ", "あ", "漢", "ｱ", "\u{1F600}", " ", "　"].map((c) => L.countText(c).bytes), [1, 3, 3, 3, 3, 4, 1, 3]);
+assert.deepEqual(["\u{1F600}", "\u{1F1EF}\u{1F1F5}", "\u{1F468}‍\u{1F469}‍\u{1F467}"].map((s) => L.countText(s).all), [1, 2, 5]);   // 顔・日本の国旗・家族の絵文字
+assert.deepEqual([L.countText("a\n").lines, L.countText("a").lines], [2, 1]);   // 最後が改行なら空の行も1行
+assert.equal(L.countText("あ　い\tう え").noSpace, 4);                 // 全角スペース・タブ・半角スペースを除く
+assert.deepEqual([L.countText("ＡＢＣ").all, L.countText("ABC").all, L.countText("ＡＢＣ").bytes, L.countText("ABC").bytes], [3, 3, 9, 3]);
+const cv = (g, x, a, b) => n6(Number(L.convert(g, x, a, b).toPrecision(8)));   // src/app.js の単位変換の表示と同じ（有効数字8桁）
+assert.deepEqual([1, 10, 20, 30, 40, 50, 100].map((x) => cv("面積", x, "坪", "㎡")),
+  ["3.305785", "33.057851", "66.115702", "99.173554", "132.2314", "165.28926", "330.57851"]);
+assert.deepEqual([50, 60, 70, 80, 100, 200].map((x) => cv("面積", x, "㎡", "坪")), ["15.125", "18.15", "21.175", "24.2", "30.25", "60.5"]);
+assert.deepEqual([n6(121 / 400), (400 / 121).toFixed(4), (100 / 3.3).toFixed(2), (100 / 3.3 - 100 * 121 / 400).toFixed(2)], ["0.3025", "3.3058", "30.30", "0.05"]);
+assert.equal(cv("長さ", 6, "尺", "m"), "1.818182");                    // 1間 = 6尺 = 20/11 m
+near(L.convert("長さ", 6, "尺", "m") ** 2, L.convert("面積", 1, "坪", "㎡"), 1e-12);   // 1坪 = 1間 × 1間
+near(L.convert("長さ", 1, "尺", "m"), 10 / 33, 1e-15);
+assert.deepEqual([1, 5, 10, 24, 32, 55].map((x) => cv("長さ", x, "インチ", "cm")), ["2.54", "12.7", "25.4", "60.96", "81.28", "139.7"]);
+assert.deepEqual([cv("長さ", 1, "フィート", "インチ"), cv("長さ", 1, "フィート", "cm"), cv("長さ", 10, "cm", "インチ")], ["12", "30.48", "3.937008"]);
+assert.deepEqual([cv("長さ", 1, "尺", "cm"), cv("長さ", 1, "寸", "cm")], ["30.30303", "3.030303"]);
+assert.deepEqual([L.UNITS.重さ.ポンド, L.UNITS.重さ.オンス, L.UNITS.重さ.ポンド / 16], [453.59237, 28.349523125, 28.349523125]);
+assert.deepEqual([cv("重さ", 1, "ポンド", "オンス"), cv("重さ", 1, "オンス", "g"), cv("重さ", 1, "貫", "kg"), cv("重さ", 1, "匁", "g"), cv("重さ", 1, "貫", "匁")],
+  ["16", "28.349523", "3.75", "3.75", "1,000"]);
+assert.deepEqual([L.UNITS.面積["畳（中京間・目安）"], cv("面積", 1, "坪", "畳（中京間・目安）")], [1.6562, "1.996006"]);
+assert.deepEqual([L.UNITS.容量.合, cv("容量", 1, "升", "mL"), cv("容量", 1, "升", "合"), L.UNITS.容量["カップ（日本）"]], [180.39, "1,803.9", "10", 200]);
+assert.deepEqual(["ＡＢＣ１２３", "２０２６／０４／０１", "ａｂｃ＠ｅｘａｍｐｌｅ．ｃｏｍ", "１，０００円（税込）"].map(L.toHalf),
+  ["ABC123", "2026/04/01", "abc@example.com", "1,000円(税込)"]);
+assert.deepEqual(["abc 123", "No.1"].map(L.toFull), ["ａｂｃ　１２３", "Ｎｏ．１"]);
+assert.equal(L.toHalf("ー〜。、「」・￥カナｶﾅ"), "ー〜。、「」・￥カナｶﾅ");   // 長音・波ダッシュ・句読点・かぎかっこ・中点・全角の円記号・カタカナは変えない
+assert.equal(L.toHalf("～－"), "~-");                                  // 全角のチルダとハイフンは半角になる
+assert.equal(L.toHalf("漢字とひらがな\n\t"), "漢字とひらがな\n\t");
+assert.equal(L.toFull("ｶﾅ\n\t"), "ｶﾅ\n\t");
+assert.equal(L.toFull("https://example.com/"), "ｈｔｔｐｓ：／／ｅｘａｍｐｌｅ．ｃｏｍ／");   // 「全角にする」は URL も変える
+const ascii = Array.from({ length: 0x7e - 0x21 + 1 }, (_, k) => String.fromCharCode(0x21 + k));   // ! から ~ まで
+assert.equal(ascii.length, 94);
+assert.ok(ascii.every((c) => L.toFull(c).codePointAt(0) - c.codePointAt(0) === 65248 && L.toHalf(L.toFull(c)) === c));
+assert.deepEqual([L.toFull("!"), L.toFull("~")], ["！", "～"]);
+// パスワード生成が使う文字（src/app.js の SETS）。記事の「使う文字の数」はここから数えている
+const PW = Object.fromEntries([.../const SETS = \{(.+?)\};/.exec(readFileSync(new URL("./app.js", import.meta.url), "utf8"))[1].matchAll(/(\w+): "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+assert.deepEqual(Object.entries(PW).map(([k, v]) => [k, v.length]), [["lower", 25], ["upper", 24], ["digit", 8], ["symbol", 12]]);
+const cut = (full, used) => [...full].filter((c) => !used.includes(c)).join("");
+assert.deepEqual([cut("abcdefghijklmnopqrstuvwxyz", PW.lower), cut("ABCDEFGHIJKLMNOPQRSTUVWXYZ", PW.upper), cut("0123456789", PW.digit)], ["l", "IO", "01"]);
+assert.equal(PW.symbol, "!#$%&*+-=?@_");
+// 上から2桁に四捨五入した「仮数×10^指数」（build.py の _big と同じ）と、a ÷ b を小数第1位に四捨五入した数（_tenth と同じ）
+const big = (n) => { let ex = String(n).length - 1; let m = (n + 5n * 10n ** BigInt(ex - 2)) / 10n ** BigInt(ex - 1); if (m === 100n) { m = 10n; ex += 1; } return `${m / 10n}.${m % 10n}×10^${ex}`; };
+const tenth = (a, b) => { const r = (a * 20n + b) / (2n * b); return `${r / 10n}.${r % 10n}`; };
+assert.equal(10 ** 4, 10000);
+assert.deepEqual([8n, 12n, 16n, 20n, 24n].map((n) => [big(57n ** n), String(57n ** n).length]),
+  [["1.1×10^14", 15], ["1.2×10^21", 22], ["1.2×10^28", 29], ["1.3×10^35", 36], ["1.4×10^42", 43]]);
+assert.deepEqual([8n, 25n, 49n, 57n, 69n].map((n) => big(n ** 16n)), ["2.8×10^14", "2.3×10^22", "1.1×10^27", "1.2×10^28", "2.6×10^29"]);
+assert.deepEqual([tenth(69n ** 16n, 57n ** 16n), tenth(62n ** 16n, 57n ** 16n)], ["21.3", "3.8"]);
+assert.deepEqual([big(25n ** 20n), big(69n ** 12n), 25n ** 20n > 69n ** 12n], ["9.1×10^27", "1.2×10^22", true]);
+// 「各種類を1文字以上」を満たす並びの数（包除原理。build.py の pw_valid と同じ）
+const pwValid = (sizes, len) => {
+  const all = sizes.reduce((a, b) => a + b, 0n);
+  let total = 0n;
+  for (let mask = 0; mask < 1 << sizes.length; mask++) {
+    const out = sizes.filter((_, k) => (mask >> k) & 1);
+    total += (out.length % 2 ? -1n : 1n) * (all - out.reduce((a, b) => a + b, 0n)) ** len;
+  }
+  return total;
+};
+assert.deepEqual([tenth(pwValid([25n, 24n, 8n], 16n) * 100n, 57n ** 16n), tenth(pwValid([25n, 24n, 8n, 12n], 8n) * 100n, 69n ** 8n)], ["91.1", "43.1"]);
+// 上の式が L.password の受け入れる並びの数と同じこと: 文字 abX1（3種類）・4文字の 256 通りを1つずつ L.password に通して数える
+let accepted = 0;
+for (let code = 0; code < 256; code++) {
+  const idx = [0, 1, 2, 3].map((k) => (code >> (2 * k)) & 3);
+  let calls = 0;
+  try {
+    L.password(4, ["ab", "X", "1"], () => { if (calls >= 4) throw new Error("1回目の並びが条件を満たさなかった"); return idx[calls++]; });
+    accepted++;
+  } catch { /* 条件を満たさない並び */ }
+}
+assert.equal(BigInt(accepted), pwValid([2n, 1n, 1n], 4n));
 console.log("lib ok");
