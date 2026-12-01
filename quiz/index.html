@@ -88,6 +88,10 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 .levels b{font-family:var(--display)}
 .lv{display:flex;flex-direction:column;align-items:flex-start;gap:0;flex:1 1 150px;min-width:0}
 .lv small{font-weight:400;font-size:.76rem;opacity:.85}
+.topics{display:flex;flex-wrap:wrap;gap:6px}
+.topics button{padding:4px 11px;font-size:.86rem;border-radius:99px}
+.topics button .count{margin-left:6px}
+.opt select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);max-width:100%}
 .self{font-size:.86rem;color:var(--muted)}
 .self button{padding:4px 10px;font-size:.84rem}
 @media (max-width:480px){h1{font-size:1.3rem}.sheet{padding:14px}}
@@ -101,15 +105,16 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 
 <main class="wrap">
   <section id="home" style="display:contents">
-    <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安で、資料に無いことには答えません。</p>
+    <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安です。質問への答えのうち、この問題集の資料に無い内容は AI の一般的な知識によるもので、原本での確認が必要です。</p>
     <ol class="levels">
       <li><b>レベル1 基礎</b>　4択と穴埋め。その場で正誤が出ます。まずここから。</li>
       <li><b>レベル2 記述</b>　短い記述で答え、AI が要点に照らして採点します。</li>
       <li><b>レベル3 症例</b>　架空の症例を、診断から治療・遠隔期まで段階的に考えます。</li>
+      <li><b>単元を選ぶ</b>　疾患や分野を1つ選ぶと、その単元の問題だけを基礎→記述→症例の順に続けて解けます。</li>
     </ol>
     <div class="tally" id="tally" aria-live="polite"></div>
     <label class="opt"><input type="checkbox" id="onlyOpen"> 未回答と要復習（部分正解・不正解）だけを出題する</label>
-    <label class="opt"><input type="checkbox" id="shuffle" checked> レベル1 は出題順をまぜる</label>
+    <label class="opt" for="order">出題の順番 <select id="order"><option value="topic">単元（疾患）ごとにまとめる</option><option value="random">ランダム</option></select></label>
     <p class="msg sys" id="loadState">問題を読み込んでいます…</p>
     <ul class="chapters" id="chapters"></ul>
     <div class="row"><button class="quiet" id="resetAll">記録をすべて消す</button><span class="self" id="resetConfirm" hidden>本当に消しますか？ <button id="resetYes">消す</button> <button id="resetNo">やめる</button></span></div>
@@ -188,26 +193,50 @@ function renderHome(){
       var b=el("button",(m[0]==="basic"?"primary ":"")+"lv");b.append(el("span",null,modeName(c,m[0])));
       b.append(el("small",null,lst.length+m[1]+"・正解 "+done.ok+" / "+tot));
       b.addEventListener("click",function(){start(c,m[0])});row.append(b)});
-    li.append(head,bar,row);ul.append(li)});
+    var tb=el("button","quiet","単元（疾患・分野）を選んで続けて解く ▾"),tp=el("div","topics");tp.hidden=true;
+    tb.setAttribute("aria-expanded","false");
+    tb.addEventListener("click",function(){tp.hidden=!tp.hidden;tb.setAttribute("aria-expanded",String(!tp.hidden));
+      if(!tp.hidden&&!tp.childNodes.length)topicsOf(c).forEach(function(T){var n=topicEntries(c,T).length;if(!n)return;
+        var b=el("button",null,T);b.append(el("span","count",String(n)));b.addEventListener("click",function(){startTopic(c,T)});tp.append(b)})});
+    li.append(head,bar,row,el("div","row").appendChild(tb).parentNode,tp);ul.append(li)});
 }
 
+function label(mode,x){return mode==="cases"?(x.disease||x.title||""):(x.topic||"")}
+function shuffled(list){for(var i=list.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=list[i];list[i]=list[j];list[j]=x}return list}
+function grouped(mode,list){var order=[],by={};list.forEach(function(x){var k=label(mode,x);if(!by[k]){by[k]=[];order.push(k)}by[k].push(x)});
+  var out=[];order.forEach(function(k){out=out.concat(by[k])});return out}
+function begin(ch,entries,title){
+  if($("onlyOpen").checked){var f=entries.filter(function(e){return itemOpen(e.mode,e.item)});if(f.length)entries=f}
+  if(!entries.length)return;
+  S={ch:ch,list:entries,i:0,title:title||""};
+  $("home").hidden=true;$("quiz").hidden=false;showItem();window.scrollTo(0,0)}
 function start(ch,mode){
   var list=listOf(ch,mode).slice();
-  if($("onlyOpen").checked){var f=list.filter(function(x){return itemOpen(mode,x)});if(f.length)list=f}
-  if(mode==="basic"&&$("shuffle").checked){for(var i=list.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=list[i];list[i]=list[j];list[j]=x}}
-  if(!list.length)return;
-  S={ch:ch,mode:mode,list:list,i:0};
-  $("home").hidden=true;$("quiz").hidden=false;showItem();window.scrollTo(0,0)}
+  list=$("order").value==="random"&&mode!=="cases"?shuffled(list):grouped(mode,list);
+  begin(ch,list.map(function(x){return{mode:mode,item:x}}))}
+function topicEntries(ch,T){var out=[];
+  listOf(ch,"basic").forEach(function(x){if(x.topic===T)out.push({mode:"basic",item:x})});
+  listOf(ch,"knowledge").forEach(function(x){if(x.topic===T||(x.q||"").indexOf(T)>=0)out.push({mode:"knowledge",item:x})});
+  listOf(ch,"cases").forEach(function(x){var s=(x.disease||"")+" "+(x.title||"");if(x.disease===T||s.indexOf(T)>=0)out.push({mode:"cases",item:x})});
+  return out}
+function topicsOf(ch){var seen={},out=[];
+  function add(T){if(T&&!seen[T]){seen[T]=1;out.push(T)}}
+  listOf(ch,"basic").forEach(function(x){add(x.topic)});
+  listOf(ch,"knowledge").forEach(function(x){add(x.topic)});
+  listOf(ch,"cases").forEach(function(x){var s=(x.disease||"")+" "+(x.title||"");
+    if(!out.some(function(T){return s.indexOf(T)>=0}))add(x.disease)});
+  return out}
+function startTopic(ch,T){begin(ch,topicEntries(ch,T),T)}
 
 function single(){return S.mode!=="cases"}
-function cur(){return S.list[S.i]}
+function cur(){return S.list[S.i].item}
 function curKey(){return single()?cur().id:cur().id+"#"+S.step}
 function curStep(){return single()?cur():cur().steps[S.step]}
 
-function showItem(){S.step=0;S.turns=[];$("thread").textContent="";showStep()}
+function showItem(){S.mode=S.list[S.i].mode;S.step=0;S.turns=[];$("thread").textContent="";showStep()}
 function showStep(){
   var it=cur(),st=curStep(),d=DATA[S.ch],basic=S.mode==="basic";S.graded=false;abort();
-  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+"・"+modeName(S.ch,S.mode);
+  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+(S.title?"・単元「"+S.title+"」":"")+"・"+modeName(S.ch,S.mode);
   $("qpos").textContent=(S.i+1)+" / "+S.list.length;$("qid").textContent=it.id;
   $("qtopic").textContent=single()?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
   var vig=$("qvig");vig.hidden=single();vig.textContent=it.vignette||"";
@@ -264,14 +293,15 @@ function rules(){var it=cur(),data;
   if(S.mode==="basic")data={種別:"基礎問題（"+(it.type==="mcq"?"4択":"穴埋め")+"）",問題:it.q,選択肢:it.choices,正解:basicAnswer(it),受験者の答え:S.mine,解説:it.explanation,出典:it.source};
   else if(S.mode==="knowledge")data={種別:"記述問題",問題:it.q,模範解答:it.answer,採点の要点:it.points,解説:it.explanation,出典:it.source};
   else data={種別:"症例検討",症例:it.vignette,設問:it.steps.map(function(s,i){return{番号:i+1,設問:s.q,模範解答:s.answer,採点の要点:s.points}}),解説:it.explanation,出典:it.source};
-  return "あなたは小児循環器専門医を目指す医師を指導する指導医役です。下の【問題データ】だけを根拠に、受験者の回答を採点し、日本語で対話してください。\n\n"+
+  return "あなたは小児循環器専門医を目指す医師を指導する指導医役です。下の【問題データ】を基準に受験者の回答を採点し、質問には幅広い医学知識で答えて、日本語で対話してください。\n\n"+
   "守る規則:\n"+
-  "1. 医学的な事実・数値・推奨は【問題データ】（正解、模範解答、採点の要点、解説、出典）に書かれているものだけを使う。データに無いことを聞かれたら「この問題集の資料には記載がありません。ガイドラインの原本を確認してください」と答え、あなた自身の知識で数値・用量・推奨を補わない。\n"+
+  "1. 採点は【問題データ】（正解、模範解答、採点の要点、解説、出典）だけを基準にする。\n"+
   "2. 受験者の発言が「【回答】」または「【設問Nへの回答】」で始まるときは採点する。1行目は必ず「【判定】正解」「【判定】部分正解」「【判定】不正解」のどれか1つだけにする。採点の要点をおおむね全部満たせば正解、一部なら部分正解、ほとんど満たさない・誤りが中心なら不正解。表現の違いは許容するが、数値・単位・対象（小児か成人か、どの文書か）の誤りは誤りとして指摘する。2行目以降に「言えていた点」「足りない点・誤り」「模範解答の要約」を短く書く。\n"+
   "3. 症例検討では、いま聞かれている設問だけを採点し、後の設問の答えを先に明かさない。\n"+
   "4. 「ヒント」を求められたら、答えそのものは言わず、考える方向を1〜2文で示す。\n"+
-  "5. 採点以外の質問（基礎問題の解説への質問を含む）には、【問題データ】の範囲で、初学者にも分かる言葉で簡潔に答える。\n"+
-  "6. 平文で書く。Markdown の記号（#、*、表）は使わない。全体で300字程度まで。\n\n"+
+  "5. 採点以外の質問には、問題データに限らず、小児循環器・循環器・小児科の幅広い医学知識を使って丁寧に答える。関連する病態生理、鑑別、検査、治療、なぜそうなるのかの理屈、覚え方、周辺の疾患との違いなど、質問の周辺まで踏み込んでよい。初学者にも分かる言葉で、必要なら段階を追って説明する。\n"+
+  "6. 質問に答えるとき、問題データに書かれている内容と、あなたの一般的な医学知識による内容が区別できるようにする（例: 「この問題の資料では…」「一般的には…」）。問題データと一般的な知識が食い違う場合は、両方を示して違いを説明する。一般的な知識として述べた用量・基準値・推奨クラスなどの数値には「数値は最新のガイドライン・添付文書の原本で確認してください」と一言添える。確かでないことは確かでないと言う。\n"+
+  "7. 平文で書く。Markdown の記号（#、*、表）は使わない。採点は300字程度まで、質問への回答は内容に応じて600字程度までを目安にし、求められればさらに詳しく書く。\n\n"+
   "【問題データ】\n"+JSON.stringify(data,null,1)}
 
 var COPY={not_granted:"AI の利用が許可されていないため、採点は使えません。模範解答を見て自己採点してください。",
