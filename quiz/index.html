@@ -129,7 +129,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 (function(){
 "use strict";
 var CHAPTERS=[1,2,3,4,5,6,7,8], DATA={}, PROG={}, KEY="pedcard-quiz-progress-v1";
-var sample=null, sampleDead=false, ctl=null;
+var sample=null, sampleDead=false, ctl=null, deadMsg="この表示では AI の採点を使えません。模範解答を見て自己採点してください。";
 var S=null; // session {ch, mode, list, i, step, turns, graded}
 var $=function(id){return document.getElementById(id)};
 var LABEL={ok:"正解",part:"部分正解",ng:"不正解"};
@@ -226,7 +226,7 @@ var COPY={not_granted:"AI の利用が許可されていないため、採点は
   prompt_too_large:"やり取りが長くなりすぎました。次の問題に進んでください。"};
 function applyAiAvailability(){var off=!sample||sampleDead;
   $("send").disabled=off;$("hint").disabled=off;
-  if(off){var s=$("aiState");s.hidden=false;s.textContent=sampleDead?COPY.not_granted:"AI に接続しています…（つながらない場合は、模範解答を見て自己採点できます）"}}
+  if(off){var s=$("aiState");s.hidden=false;s.textContent=sampleDead?deadMsg:"AI に接続しています…（つながらない場合は、模範解答を見て自己採点できます）"}}
 function abort(){if(ctl){ctl.abort();ctl=null}}
 
 function ask(userText,shown,isGrade){
@@ -246,7 +246,7 @@ function ask(userText,shown,isGrade){
   .catch(function(e){var code=e&&e.code;if(sess===S)sess.turns.pop();
     if(code==="cancelled"){out.textContent=(e.text||"")+"（止めました）";return}
     out.textContent=e&&e.text?e.text+"\n（途中で止まりました）":"";if(!out.textContent)out.parentNode.remove();
-    if(code==="not_granted"||code==="sampling_disabled"||code==="not_declared"||code==="capability_disabled")sampleDead=true;
+    if(code==="not_granted"||code==="sampling_disabled"||code==="not_declared"||code==="capability_disabled"){sampleDead=true;deadMsg=COPY[code]||deadMsg}
     var s=$("aiState");s.hidden=false;s.textContent=COPY[code]||"AI から答えを受け取れませんでした。もう一度押すか、模範解答を見て自己採点してください。"})
   .finally(function(){if(ctl===my)ctl=null;$("stop").hidden=true;$("send").disabled=false;$("hint").disabled=false;applyAiAvailability()});
 }
