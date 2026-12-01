@@ -76,6 +76,18 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 .model h3{font-family:var(--display);font-size:.84rem;letter-spacing:.06em;color:var(--muted);margin:6px 0 0}
 .model p{margin:0;white-space:pre-wrap}.model ul{margin:0;padding-left:1.3em}
 .src{font-size:.8rem;color:var(--muted)}
+.choices{display:flex;flex-direction:column;gap:8px}
+.choices button{text-align:left;padding:10px 14px;display:flex;gap:10px;align-items:baseline}
+.choices button .k{font-family:var(--mono);color:var(--muted);flex:none}
+.choices button.ok{background:var(--ok-soft);border-color:var(--ok);color:var(--ok);opacity:1}
+.choices button.ng{background:var(--ng-soft);border-color:var(--ng);color:var(--ng);opacity:1}
+.cloze{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cloze input{font:inherit;flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:5px;padding:9px 12px;background:var(--surface);color:var(--ink)}
+.verdict{font-weight:700;margin:0}.verdict.ok{color:var(--ok)}.verdict.ng{color:var(--ng)}
+.levels{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:.9rem}
+.levels b{font-family:var(--display)}
+.lv{display:flex;flex-direction:column;align-items:flex-start;gap:0;flex:1 1 150px;min-width:0}
+.lv small{font-weight:400;font-size:.76rem;opacity:.85}
 .self{font-size:.86rem;color:var(--muted)}
 .self button{padding:4px 10px;font-size:.84rem}
 @media (max-width:480px){h1{font-size:1.3rem}.sheet{padding:14px}}
@@ -84,14 +96,20 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 
 <header class="band"><div class="wrap">
   <h1>小児循環器 問題集</h1>
-  <p class="lede">原本と照合した学習用報告書から作った、知識確認と症例検討の問題集。記述で答えると、指導医役の AI が要点に照らして採点し、追加の質問にも答えます。</p>
+  <p class="lede">原本と照合した学習用報告書から作った問題集。基礎（選択・穴埋め）から記述、症例検討へと3段階で進めます。指導医役の AI が採点し、質問にも答えます。</p>
 </div></header>
 
 <main class="wrap">
   <section id="home" style="display:contents">
     <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安で、資料に無いことには答えません。</p>
+    <ol class="levels">
+      <li><b>レベル1 基礎</b>　4択と穴埋め。その場で正誤が出ます。まずここから。</li>
+      <li><b>レベル2 記述</b>　短い記述で答え、AI が要点に照らして採点します。</li>
+      <li><b>レベル3 症例</b>　架空の症例を、診断から治療・遠隔期まで段階的に考えます。</li>
+    </ol>
     <div class="tally" id="tally" aria-live="polite"></div>
     <label class="opt"><input type="checkbox" id="onlyOpen"> 未回答と要復習（部分正解・不正解）だけを出題する</label>
+    <label class="opt"><input type="checkbox" id="shuffle" checked> レベル1 は出題順をまぜる</label>
     <p class="msg sys" id="loadState">問題を読み込んでいます…</p>
     <ul class="chapters" id="chapters"></ul>
     <div class="row"><button class="quiet" id="resetAll">記録をすべて消す</button><span class="self" id="resetConfirm" hidden>本当に消しますか？ <button id="resetYes">消す</button> <button id="resetNo">やめる</button></span></div>
@@ -103,9 +121,12 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
       <div class="row"><span class="chip" id="qtopic"></span><ol class="steps" id="qsteps" hidden></ol></div>
       <div class="vignette" id="qvig" hidden></div>
       <p class="q" id="qtext"></p>
+      <div class="choices" id="choices" hidden></div>
+      <div class="cloze" id="clozeBox" hidden><label for="clozeIn" class="src">空欄【　】に入る答え</label><input id="clozeIn" type="text" autocomplete="off"><button class="primary" id="clozeGo">答え合わせ</button></div>
+      <p class="verdict" id="verdict" hidden></p>
       <div class="thread" id="thread" aria-live="polite"></div>
-      <label for="answer" class="src" id="answerLabel">あなたの回答</label>
-      <textarea id="answer" placeholder="記述で答えてください。箇条書きでも構いません。"></textarea>
+      <div id="answerBox" style="display:contents"><label for="answer" class="src" id="answerLabel">あなたの回答</label>
+      <textarea id="answer" placeholder="記述で答えてください。箇条書きでも構いません。"></textarea></div>
       <div class="row">
         <button class="primary" id="send">回答して採点を受ける</button>
         <button id="hint">ヒント</button>
@@ -115,8 +136,8 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
       </div>
       <p class="msg sys" id="aiState" hidden></p>
       <div class="model" id="model" hidden>
-        <h3>模範解答</h3><p id="mAnswer"></p>
-        <h3>採点の要点</h3><ul id="mPoints"></ul>
+        <h3 id="mAnswerHead">模範解答</h3><p id="mAnswer"></p>
+        <div id="mPointsBox"><h3>採点の要点</h3><ul id="mPoints"></ul></div>
         <div id="mExplainBox"><h3>解説</h3><p id="mExplain"></p></div>
         <p class="src" id="mSource"></p>
         <div class="self row">記録: <button data-v="ok">正解</button><button data-v="part">部分正解</button><button data-v="ng">不正解</button><span>（AI の判定を自分で直せます）</span></div>
@@ -133,18 +154,19 @@ var sample=null, sampleDead=false, ctl=null, deadMsg="この表示では AI の�
 var S=null; // session {ch, mode, list, i, step, turns, graded}
 var $=function(id){return document.getElementById(id)};
 var LABEL={ok:"正解",part:"部分正解",ng:"不正解"};
+function modeName(ch,m){return m==="basic"?"レベル1 基礎":m==="knowledge"?"レベル2 記述":(ch<=2?"レベル3 場面":"レベル3 症例")}
 
 try{PROG=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){PROG={}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(PROG))}catch(e){}}
 
-function keysOf(ch,mode){var d=DATA[ch],out=[];if(!d)return out;
-  if(mode!=="cases")(d.knowledge||[]).forEach(function(q){out.push(q.id)});
-  if(mode!=="knowledge")(d.cases||[]).forEach(function(c){(c.steps||[]).forEach(function(_,i){out.push(c.id+"#"+i)})});
+function listOf(ch,mode){var d=DATA[ch]||{};return (mode==="basic"?d.basic:mode==="knowledge"?d.knowledge:d.cases)||[]}
+function keysOf(ch,mode){var out=[];
+  ["basic","knowledge","cases"].forEach(function(m){if(mode&&mode!==m)return;
+    listOf(ch,m).forEach(function(q){if(m==="cases")(q.steps||[]).forEach(function(_,i){out.push(q.id+"#"+i)});else out.push(q.id)})});
   return out}
 function tallyOf(keys){var t={ok:0,part:0,ng:0,none:0};keys.forEach(function(k){var v=PROG[k];t[v&&t[v]!==undefined?v:"none"]++});return t}
-function itemOpen(mode,item){ if(mode==="knowledge")return PROG[item.id]!=="ok";
+function itemOpen(mode,item){ if(mode!=="cases")return PROG[item.id]!=="ok";
   return (item.steps||[]).some(function(_,i){return PROG[item.id+"#"+i]!=="ok"})}
-
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 
 function renderHome(){
@@ -160,61 +182,93 @@ function renderHome(){
     ["ok","part","ng"].forEach(function(k){var i=el("i",k);i.style.width=(100*tt[k]/n)+"%";bar.append(i)});
     bar.setAttribute("role","img");bar.setAttribute("aria-label","正解"+tt.ok+"、部分正解"+tt.part+"、不正解"+tt.ng+"、未回答"+tt.none);
     var row=el("div","row");
-    [["knowledge","知識確認",(d.knowledge||[]).length+"問"],["cases",c<=2?"場面問題":"症例検討",(d.cases||[]).length+"題"]].forEach(function(m){
-      var b=el("button","primary",m[1]);b.append(el("span","count",m[2]));
+    [["basic","問"],["knowledge","問"],["cases","題"]].forEach(function(m){
+      var lst=listOf(c,m[0]);if(!lst.length)return;
+      var done=tallyOf(keysOf(c,m[0])),tot=keysOf(c,m[0]).length;
+      var b=el("button",(m[0]==="basic"?"primary ":"")+"lv");b.append(el("span",null,modeName(c,m[0])));
+      b.append(el("small",null,lst.length+m[1]+"・正解 "+done.ok+" / "+tot));
       b.addEventListener("click",function(){start(c,m[0])});row.append(b)});
     li.append(head,bar,row);ul.append(li)});
 }
 
 function start(ch,mode){
-  var d=DATA[ch],list=(mode==="knowledge"?d.knowledge:d.cases)||[];
+  var list=listOf(ch,mode).slice();
   if($("onlyOpen").checked){var f=list.filter(function(x){return itemOpen(mode,x)});if(f.length)list=f}
+  if(mode==="basic"&&$("shuffle").checked){for(var i=list.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=list[i];list[i]=list[j];list[j]=x}}
   if(!list.length)return;
   S={ch:ch,mode:mode,list:list,i:0};
   $("home").hidden=true;$("quiz").hidden=false;showItem();window.scrollTo(0,0)}
 
+function single(){return S.mode!=="cases"}
 function cur(){return S.list[S.i]}
-function curKey(){return S.mode==="knowledge"?cur().id:cur().id+"#"+S.step}
-function curStep(){return S.mode==="knowledge"?cur():cur().steps[S.step]}
+function curKey(){return single()?cur().id:cur().id+"#"+S.step}
+function curStep(){return single()?cur():cur().steps[S.step]}
 
 function showItem(){S.step=0;S.turns=[];$("thread").textContent="";showStep()}
 function showStep(){
-  var it=cur(),st=curStep(),d=DATA[S.ch];S.graded=false;abort();
-  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+"・"+(S.mode==="knowledge"?"知識確認":(S.ch<=2?"場面問題":"症例検討"));
+  var it=cur(),st=curStep(),d=DATA[S.ch],basic=S.mode==="basic";S.graded=false;abort();
+  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+"・"+modeName(S.ch,S.mode);
   $("qpos").textContent=(S.i+1)+" / "+S.list.length;$("qid").textContent=it.id;
-  $("qtopic").textContent=S.mode==="knowledge"?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
-  var vig=$("qvig");vig.hidden=S.mode==="knowledge";vig.textContent=it.vignette||"";
-  var ol=$("qsteps");ol.hidden=S.mode==="knowledge";ol.textContent="";
-  if(S.mode!=="knowledge")it.steps.forEach(function(_,i){var v=PROG[it.id+"#"+i],li=el("li",(i===S.step?"now ":"")+(v||""),"設問"+(i+1));ol.append(li)});
+  $("qtopic").textContent=single()?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
+  var vig=$("qvig");vig.hidden=single();vig.textContent=it.vignette||"";
+  var ol=$("qsteps");ol.hidden=single();ol.textContent="";
+  if(!single())it.steps.forEach(function(_,i){var v=PROG[it.id+"#"+i],li=el("li",(i===S.step?"now ":"")+(v||""),"設問"+(i+1));ol.append(li)});
   $("qtext").textContent=st.q||"";
   $("answer").value="";$("answer").placeholder="記述で答えてください。箇条書きでも構いません。";
   $("answerLabel").textContent="あなたの回答";$("send").textContent="回答して採点を受ける";
-  $("model").hidden=true;$("aiState").hidden=true;$("hint").hidden=false;
-  setNextLabel();paintStatus();applyAiAvailability();
+  $("model").hidden=true;$("aiState").hidden=true;$("verdict").hidden=true;
+  $("hint").hidden=basic;$("reveal").hidden=basic;$("answerBox").hidden=basic;$("send").hidden=basic;
+  var ch=$("choices"),cz=$("clozeBox");ch.hidden=true;cz.hidden=true;ch.textContent="";
+  if(basic&&it.type==="mcq"){ch.hidden=false;(it.choices||[]).forEach(function(c,i){var b=el("button");b.append(el("span","k","ABCDE".charAt(i)),el("span",null,c));
+      b.addEventListener("click",function(){judgeMcq(i)});ch.append(b)})}
+  else if(basic){cz.hidden=false;$("clozeIn").value="";$("clozeIn").disabled=false;$("clozeGo").disabled=false}
+  setNextLabel();paintStatus();if(!basic)applyAiAvailability();
 }
-function setNextLabel(){var last=S.mode==="knowledge"||S.step>=cur().steps.length-1;
+function norm(s){s=String(s==null?"":s);try{s=s.normalize("NFKC")}catch(e){}
+  return s.toLowerCase().replace(/[\s　・,，、.。]/g,"").replace(/[ぁ-ゖ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)+96)})}
+function clozeRight(v,answers){var raw=String(v);try{raw=raw.normalize("NFKC")}catch(e){}raw=raw.trim();var n=norm(v);if(!n)return false;
+  return (answers||[]).some(function(a){var ar=String(a);try{ar=ar.normalize("NFKC")}catch(e){}ar=ar.trim();
+    if(norm(a)===n)return true;
+    return /^-?\d+(\.\d+)?$/.test(raw)&&/^-?\d+(\.\d+)?$/.test(ar)&&parseFloat(raw)===parseFloat(ar)})}
+function afterBasic(ok,mine){var v=$("verdict");v.hidden=false;v.className="verdict "+(ok?"ok":"ng");v.textContent=ok?"正解":"不正解";
+  record(ok?"ok":"ng");S.graded=true;S.mine=mine;fillModel();
+  $("answerBox").hidden=false;$("send").hidden=false;$("answerLabel").textContent="AI に質問する（任意）";
+  $("answer").placeholder="解説で分からないところがあれば書いてください。";$("send").textContent="質問する";applyAiAvailability()}
+function judgeMcq(i){var it=cur(),bs=$("choices").children;if(S.graded)return;
+  for(var k=0;k<bs.length;k++){bs[k].disabled=true;if(k===it.correct)bs[k].classList.add("ok");else if(k===i)bs[k].classList.add("ng")}
+  afterBasic(i===it.correct,(it.choices||[])[i])}
+function judgeCloze(){var it=cur(),v=$("clozeIn").value;if(S.graded||!v.trim())return;
+  $("clozeIn").disabled=true;$("clozeGo").disabled=true;afterBasic(clozeRight(v,it.answers),v.trim())}
+$("clozeGo").addEventListener("click",judgeCloze);
+$("clozeIn").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();judgeCloze()}});
+
+function setNextLabel(){var last=single()||S.step>=cur().steps.length-1;
   $("next").textContent=!last?"次の設問へ →":(S.i<S.list.length-1?"次の問題へ →":"一覧に戻る")}
 function paintStatus(){var v=PROG[curKey()],s=$("qstatus");s.textContent="";if(v)s.append(el("span","chip "+v,"前回 "+LABEL[v]))}
-function fillModel(){var it=cur(),st=curStep();
-  $("mAnswer").textContent=st.answer||"";var ul=$("mPoints");ul.textContent="";(st.points||[]).forEach(function(p){ul.append(el("li",null,p))});
-  var last=S.mode==="knowledge"||S.step>=it.steps.length-1,ex=S.mode==="knowledge"?it.explanation:(last?it.explanation:"");
+function basicAnswer(it){return it.type==="mcq"?"ABCDE".charAt(it.correct)+"　"+(it.choices||[])[it.correct]:(it.answers||[])[0]+(it.unit?" "+it.unit:"")}
+function fillModel(){var it=cur(),st=curStep(),basic=S.mode==="basic";
+  $("mAnswerHead").textContent=basic?"正解":"模範解答";
+  $("mAnswer").textContent=basic?basicAnswer(it):(st.answer||"");
+  var ul=$("mPoints");ul.textContent="";$("mPointsBox").hidden=basic;(st.points||[]).forEach(function(p){ul.append(el("li",null,p))});
+  var last=single()||S.step>=it.steps.length-1,ex=single()?it.explanation:(last?it.explanation:"");
   $("mExplainBox").hidden=!ex;$("mExplain").textContent=ex||"";
   $("mSource").textContent=it.source?"出典: "+it.source:"";$("model").hidden=false}
 function record(v){PROG[curKey()]=v;save();paintStatus();
-  if(S.mode!=="knowledge"){var li=$("qsteps").children[S.step];if(li)li.className="now "+v}}
+  if(!single()){var li=$("qsteps").children[S.step];if(li)li.className="now "+v}}
 
 function addMsg(kind,who,text){var m=el("div","msg "+kind);if(who)m.append(el("span","who",who));var b=el("span",null,text||"");m.append(b);$("thread").append(m);return b}
 
 function rules(){var it=cur(),data;
-  if(S.mode==="knowledge")data={種別:"知識確認",問題:it.q,模範解答:it.answer,採点の要点:it.points,解説:it.explanation,出典:it.source};
+  if(S.mode==="basic")data={種別:"基礎問題（"+(it.type==="mcq"?"4択":"穴埋め")+"）",問題:it.q,選択肢:it.choices,正解:basicAnswer(it),受験者の答え:S.mine,解説:it.explanation,出典:it.source};
+  else if(S.mode==="knowledge")data={種別:"記述問題",問題:it.q,模範解答:it.answer,採点の要点:it.points,解説:it.explanation,出典:it.source};
   else data={種別:"症例検討",症例:it.vignette,設問:it.steps.map(function(s,i){return{番号:i+1,設問:s.q,模範解答:s.answer,採点の要点:s.points}}),解説:it.explanation,出典:it.source};
   return "あなたは小児循環器専門医を目指す医師を指導する指導医役です。下の【問題データ】だけを根拠に、受験者の回答を採点し、日本語で対話してください。\n\n"+
   "守る規則:\n"+
-  "1. 医学的な事実・数値・推奨は【問題データ】（模範解答、採点の要点、解説、出典）に書かれているものだけを使う。データに無いことを聞かれたら「この問題集の資料には記載がありません。ガイドラインの原本を確認してください」と答え、あなた自身の知識で数値・用量・推奨を補わない。\n"+
+  "1. 医学的な事実・数値・推奨は【問題データ】（正解、模範解答、採点の要点、解説、出典）に書かれているものだけを使う。データに無いことを聞かれたら「この問題集の資料には記載がありません。ガイドラインの原本を確認してください」と答え、あなた自身の知識で数値・用量・推奨を補わない。\n"+
   "2. 受験者の発言が「【回答】」または「【設問Nへの回答】」で始まるときは採点する。1行目は必ず「【判定】正解」「【判定】部分正解」「【判定】不正解」のどれか1つだけにする。採点の要点をおおむね全部満たせば正解、一部なら部分正解、ほとんど満たさない・誤りが中心なら不正解。表現の違いは許容するが、数値・単位・対象（小児か成人か、どの文書か）の誤りは誤りとして指摘する。2行目以降に「言えていた点」「足りない点・誤り」「模範解答の要約」を短く書く。\n"+
   "3. 症例検討では、いま聞かれている設問だけを採点し、後の設問の答えを先に明かさない。\n"+
   "4. 「ヒント」を求められたら、答えそのものは言わず、考える方向を1〜2文で示す。\n"+
-  "5. 採点以外の質問には、【問題データ】の範囲で簡潔に答える。\n"+
+  "5. 採点以外の質問（基礎問題の解説への質問を含む）には、【問題データ】の範囲で、初学者にも分かる言葉で簡潔に答える。\n"+
   "6. 平文で書く。Markdown の記号（#、*、表）は使わない。全体で300字程度まで。\n\n"+
   "【問題データ】\n"+JSON.stringify(data,null,1)}
 
@@ -226,7 +280,7 @@ var COPY={not_granted:"AI の利用が許可されていないため、採点は
   prompt_too_large:"やり取りが長くなりすぎました。次の問題に進んでください。"};
 function applyAiAvailability(){var off=!sample||sampleDead;
   $("send").disabled=off;$("hint").disabled=off;
-  if(off){var s=$("aiState");s.hidden=false;s.textContent=sampleDead?deadMsg:"AI に接続しています…（つながらない場合は、模範解答を見て自己採点できます）"}}
+  if(off){var s=$("aiState");s.hidden=false;s.textContent=sampleDead?(S&&S.mode==="basic"?"この表示では AI への質問は使えません。":deadMsg):"AI に接続しています…（つながらない場合は、模範解答を見て自己採点できます）"}}
 function abort(){if(ctl){ctl.abort();ctl=null}}
 
 function ask(userText,shown,isGrade){
@@ -248,17 +302,17 @@ function ask(userText,shown,isGrade){
     out.textContent=e&&e.text?e.text+"\n（途中で止まりました）":"";if(!out.textContent)out.parentNode.remove();
     if(code==="not_granted"||code==="sampling_disabled"||code==="not_declared"||code==="capability_disabled"){sampleDead=true;deadMsg=COPY[code]||deadMsg}
     var s=$("aiState");s.hidden=false;s.textContent=COPY[code]||"AI から答えを受け取れませんでした。もう一度押すか、模範解答を見て自己採点してください。"})
-  .finally(function(){if(ctl===my)ctl=null;$("stop").hidden=true;$("send").disabled=false;$("hint").disabled=false;applyAiAvailability()});
+  .finally(function(){if(ctl===my)ctl=null;$("stop").hidden=true;$("send").disabled=false;$("hint").disabled=false;if(sess===S)applyAiAvailability()});
 }
 
 $("send").addEventListener("click",function(){var t=$("answer").value.trim();if(!t)return;$("answer").value="";
-  if(!S.graded)ask((S.mode==="knowledge"?"【回答】":"【設問"+(S.step+1)+"への回答】")+"\n"+t,t,true);else ask(t,t,false)});
-$("hint").addEventListener("click",function(){ask(S.mode==="knowledge"?"ヒントをください。答えそのものは言わないでください。":"設問"+(S.step+1)+"のヒントをください。答えそのものは言わないでください。","ヒントをください",false)});
+  if(!S.graded)ask((single()?"【回答】":"【設問"+(S.step+1)+"への回答】")+"\n"+t,t,true);else ask(t,t,false)});
+$("hint").addEventListener("click",function(){ask(single()?"ヒントをください。答えそのものは言わないでください。":"設問"+(S.step+1)+"のヒントをください。答えそのものは言わないでください。","ヒントをください",false)});
 $("stop").addEventListener("click",abort);
 $("reveal").addEventListener("click",fillModel);
 $("model").addEventListener("click",function(e){var v=e.target&&e.target.getAttribute&&e.target.getAttribute("data-v");if(v)record(v)});
 $("next").addEventListener("click",function(){abort();
-  if(S.mode!=="knowledge"&&S.step<cur().steps.length-1){S.step++;addMsg("sys",null,"— 設問"+(S.step+1)+" —");showStep();return}
+  if(!single()&&S.step<cur().steps.length-1){S.step++;addMsg("sys",null,"— 設問"+(S.step+1)+" —");showStep();return}
   if(S.i<S.list.length-1){S.i++;showItem();window.scrollTo(0,0)}else goHome()});
 $("back").addEventListener("click",goHome);
 function goHome(){abort();S=null;$("quiz").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)}
@@ -266,8 +320,10 @@ $("resetAll").addEventListener("click",function(){$("resetConfirm").hidden=false
 $("resetNo").addEventListener("click",function(){$("resetConfirm").hidden=true});
 $("resetYes").addEventListener("click",function(){PROG={};save();$("resetConfirm").hidden=true;renderHome()});
 
+function getJson(u){return fetch(u).then(function(r){if(!r.ok)throw 0;return r.json()})}
 Promise.all(CHAPTERS.map(function(c){var n=("0"+c).slice(-2);
-  return fetch("data/ch"+n+".json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){DATA[c]=d}).catch(function(){})}))
+  return getJson("data/ch"+n+".json").then(function(d){DATA[c]=d;
+    return getJson("data/ch"+n+"_basic.json").then(function(b){d.basic=(b&&b.basic)||[]}).catch(function(){d.basic=[]})}).catch(function(){})}))
 .then(function(){var n=Object.keys(DATA).length;$("loadState").hidden=n===CHAPTERS.length;
   if(n<CHAPTERS.length)$("loadState").textContent=n?"一部の章を読み込めませんでした（"+n+" / "+CHAPTERS.length+" 章）。":"問題を読み込めませんでした。ページを開き直してください。";
   renderHome()});
