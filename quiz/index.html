@@ -114,6 +114,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
       <li><b>単元を選ぶ</b>　疾患や分野を1つ選ぶと、その単元の問題だけを基礎→記述→症例の順に続けて解けます。</li>
     </ol>
     <div class="tally" id="tally" aria-live="polite"></div>
+    <div class="row"><button id="reviewAll">間違えた問題を復習する</button><span class="src">不正解・部分正解だった問題だけを、全章から続けて出します。正解すると復習の対象から外れます。</span></div>
     <label class="opt"><input type="checkbox" id="onlyOpen"> 未回答と要復習（部分正解・不正解）だけを出題する</label>
     <label class="opt" for="order">出題の順番 <select id="order"><option value="topic">単元（疾患）ごとにまとめる</option><option value="random">ランダム</option></select></label>
     <p class="msg sys" id="loadState">問題を読み込んでいます…</p>
@@ -180,6 +181,7 @@ function renderHome(){
   var t=tallyOf(all),box=$("tally");box.textContent="";
   [["設問",all.length],["正解",t.ok],["部分正解",t.part],["不正解",t.ng],["未回答",t.none]].forEach(function(p){
     var s=el("span");s.append(p[0]+" ");s.append(el("b",null,String(p[1])));box.append(s)});
+  var wa=wrongEntries(CHAPTERS).length,rb=$("reviewAll");rb.textContent="間違えた問題を復習する（"+wa+"問）";rb.disabled=!wa;
   var ul=$("chapters");ul.textContent="";
   CHAPTERS.forEach(function(c){var d=DATA[c];if(!d)return;
     var li=el("li","chap"),head=el("div","chap-head");
@@ -199,7 +201,9 @@ function renderHome(){
     tb.addEventListener("click",function(){tp.hidden=!tp.hidden;tb.setAttribute("aria-expanded",String(!tp.hidden));
       if(!tp.hidden&&!tp.childNodes.length)topicsOf(c).forEach(function(T){var n=topicEntries(c,T).length;if(!n)return;
         var b=el("button",null,T);b.append(el("span","count",String(n)));b.addEventListener("click",function(){startTopic(c,T)});tp.append(b)})});
-    li.append(head,bar,row,el("div","row").appendChild(tb).parentNode,tp);ul.append(li)});
+    var r2=el("div","row");r2.append(tb);
+    var wc=wrongEntries([c]).length;if(wc){var wb=el("button","quiet","この章の間違えた問題を復習（"+wc+"問）");wb.addEventListener("click",function(){startReview([c])});r2.append(wb)}
+    li.append(head,bar,row,r2,tp);ul.append(li)});
 }
 
 function label(mode,x){return mode==="cases"?(x.disease||x.title||""):(x.topic||"")}
@@ -228,16 +232,22 @@ function topicsOf(ch){var seen={},out=[];
     if(!out.some(function(T){return s.indexOf(T)>=0}))add(x.disease)});
   return out}
 function startTopic(ch,T){begin(ch,topicEntries(ch,T),T)}
+function isWrong(v){return v==="ng"||v==="part"}
+function wrongEntries(chs){var out=[];chs.forEach(function(c){
+  ["basic","knowledge","cases"].forEach(function(m){listOf(c,m).forEach(function(x){
+    var w=m==="cases"?(x.steps||[]).some(function(_,i){return isWrong(PROG[x.id+"#"+i])}):isWrong(PROG[x.id]);
+    if(w)out.push({mode:m,item:x,ch:c})})})});return out}
+function startReview(chs){var e=wrongEntries(chs);if(e.length)begin(e[0].ch,e,"間違えた問題の復習")}
 
 function single(){return S.mode!=="cases"}
 function cur(){return S.list[S.i].item}
 function curKey(){return single()?cur().id:cur().id+"#"+S.step}
 function curStep(){return single()?cur():cur().steps[S.step]}
 
-function showItem(){S.mode=S.list[S.i].mode;S.step=0;S.turns=[];$("thread").textContent="";showStep()}
+function showItem(){var e0=S.list[S.i];S.mode=e0.mode;if(e0.ch)S.ch=e0.ch;S.step=0;S.turns=[];$("thread").textContent="";showStep()}
 function showStep(){
   var it=cur(),st=curStep(),d=DATA[S.ch],basic=S.mode==="basic";S.graded=false;abort();
-  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+(S.title?"・単元「"+S.title+"」":"")+"・"+modeName(S.ch,S.mode);
+  $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+(S.title?"・"+(S.title.indexOf("復習")>=0?S.title:"単元「"+S.title+"」"):"")+"・"+modeName(S.ch,S.mode);
   $("qpos").textContent=(S.i+1)+" / "+S.list.length;$("qid").textContent=it.id;
   $("qtopic").textContent=single()?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
   var vig=$("qvig");vig.hidden=single();vig.textContent=it.vignette||"";
@@ -380,6 +390,7 @@ $("next").addEventListener("click",function(){abort();
   if(!single()&&S.step<cur().steps.length-1){S.step++;addMsg("sys",null,"— 設問"+(S.step+1)+" —");showStep();return}
   if(S.i<S.list.length-1){S.i++;showItem();window.scrollTo(0,0)}else goHome()});
 $("back").addEventListener("click",goHome);
+$("reviewAll").addEventListener("click",function(){startReview(CHAPTERS)});
 function goHome(){abort();S=null;$("quiz").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)}
 $("resetAll").addEventListener("click",function(){$("resetConfirm").hidden=false});
 $("resetNo").addEventListener("click",function(){$("resetConfirm").hidden=true});
