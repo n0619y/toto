@@ -93,6 +93,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 .topics button .count{margin-left:6px}
 .opt select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);max-width:100%}
 .self{font-size:.86rem;color:var(--muted)}
+.msg .refs{display:block;margin-top:8px;padding-top:6px;border-top:1px dashed var(--line)}
 .self button{padding:4px 10px;font-size:.84rem}
 @media (max-width:480px){h1{font-size:1.3rem}.sheet{padding:14px}}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
@@ -105,7 +106,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 
 <main class="wrap">
   <section id="home" style="display:contents">
-    <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安です。質問への答えのうち、この問題集の資料に無い内容は AI の一般的な知識によるもので、原本での確認が必要です。</p>
+    <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安です。質問には、元になった報告書から関連する節を検索して答えます。報告書に無い部分は AI の一般的な知識で補うので、その数値は原本で確認してください。</p>
     <ol class="levels">
       <li><b>レベル1 基礎</b>　4択と穴埋め。その場で正誤が出ます。まずここから。</li>
       <li><b>レベル2 記述</b>　短い記述で答え、AI が要点に照らして採点します。</li>
@@ -289,7 +290,33 @@ function record(v){PROG[curKey()]=v;save();paintStatus();
 
 function addMsg(kind,who,text){var m=el("div","msg "+kind);if(who)m.append(el("span","who",who));var b=el("span",null,text||"");m.append(b);$("thread").append(m);return b}
 
-function rules(){var it=cur(),data;
+var REPORT=null,REPORT_P=null,DF=null;
+function toks(s){s=String(s||"");try{s=s.normalize("NFKC")}catch(e){}s=s.toLowerCase();var out={},m,re=/[a-z0-9][a-z0-9.\/-]+/g;
+  while((m=re.exec(s)))out[m[0]]=1;
+  var j=s.replace(/[^぀-ヿ㐀-鿿]+/g," ").split(" ");
+  j.forEach(function(w){if(w.length===1)return;for(var i=0;i<w.length-1;i++)out[w.substr(i,2)]=1});
+  return Object.keys(out)}
+function loadReport(){if(!REPORT_P)REPORT_P=getJson("data/report.json").then(function(r){
+    DF={};r.forEach(function(c){c.tk={};toks(c.title+" "+c.text).forEach(function(k){c.tk[k]=1;DF[k]=(DF[k]||0)+1})});REPORT=r;return r}).catch(function(){REPORT_P=null;return null});
+  return REPORT_P}
+function findExcerpts(question){return loadReport().then(function(r){if(!r)return null;
+  var it=cur(),picked=[],used={},total=0,LIMIT=15000;
+  function take(c){var k=r.indexOf(c);if(used[k]||total+c.text.length>LIMIT)return;used[k]=1;picked.push(c);total+=c.text.length}
+  // 1) the sections this question cites
+  var ids=(String(it.source||"").match(/\d+(?:\.\d+){1,2}/g)||[]).filter(function(x){return +x.split(".")[0]===S.ch});
+  ids.slice(0,3).forEach(function(id){r.forEach(function(c){if(total<6000&&(c.id===id||c.id.indexOf(id+".")===0))take(c)})});
+  // 2) search the whole report with the question (and, weaker, the problem text)
+  var q=toks(question),ctx=toks((curStep().q||"")+" "+(it.topic||it.disease||"")),N=r.length;
+  var scored=r.map(function(c){var s=0;
+    q.forEach(function(k){if(c.tk[k])s+=Math.log(1+N/DF[k])});
+    ctx.forEach(function(k){if(c.tk[k])s+=0.25*Math.log(1+N/DF[k])});
+    if(c.ch===S.ch)s*=1.15;return{c:c,s:s/Math.sqrt(200+c.text.length)}}).sort(function(a,b){return b.s-a.s});
+  scored.slice(0,12).forEach(function(x){if(x.s>0)take(x.c)});
+  if(!picked.length)return null;
+  var seen={},list=[];picked.forEach(function(c){if(!seen[c.id]){seen[c.id]=1;list.push(c.id)}});
+  return{ids:list,text:picked.map(function(c){return"〔報告書 "+c.id+" "+c.title+"〕\n"+c.text}).join("\n\n")}})}
+
+function rules(ex){var it=cur(),data;
   if(S.mode==="basic")data={種別:"基礎問題（"+(it.type==="mcq"?"4択":"穴埋め")+"）",問題:it.q,選択肢:it.choices,正解:basicAnswer(it),受験者の答え:S.mine,解説:it.explanation,出典:it.source};
   else if(S.mode==="knowledge")data={種別:"記述問題",問題:it.q,模範解答:it.answer,採点の要点:it.points,解説:it.explanation,出典:it.source};
   else data={種別:"症例検討",症例:it.vignette,設問:it.steps.map(function(s,i){return{番号:i+1,設問:s.q,模範解答:s.answer,採点の要点:s.points}}),解説:it.explanation,出典:it.source};
@@ -299,10 +326,10 @@ function rules(){var it=cur(),data;
   "2. 受験者の発言が「【回答】」または「【設問Nへの回答】」で始まるときは採点する。1行目は必ず「【判定】正解」「【判定】部分正解」「【判定】不正解」のどれか1つだけにする。採点の要点をおおむね全部満たせば正解、一部なら部分正解、ほとんど満たさない・誤りが中心なら不正解。表現の違いは許容するが、数値・単位・対象（小児か成人か、どの文書か）の誤りは誤りとして指摘する。2行目以降に「言えていた点」「足りない点・誤り」「模範解答の要約」を短く書く。\n"+
   "3. 症例検討では、いま聞かれている設問だけを採点し、後の設問の答えを先に明かさない。\n"+
   "4. 「ヒント」を求められたら、答えそのものは言わず、考える方向を1〜2文で示す。\n"+
-  "5. 採点以外の質問には、問題データに限らず、小児循環器・循環器・小児科の幅広い医学知識を使って丁寧に答える。関連する病態生理、鑑別、検査、治療、なぜそうなるのかの理屈、覚え方、周辺の疾患との違いなど、質問の周辺まで踏み込んでよい。初学者にも分かる言葉で、必要なら段階を追って説明する。\n"+
-  "6. 質問に答えるとき、問題データに書かれている内容と、あなたの一般的な医学知識による内容が区別できるようにする（例: 「この問題の資料では…」「一般的には…」）。問題データと一般的な知識が食い違う場合は、両方を示して違いを説明する。一般的な知識として述べた用量・基準値・推奨クラスなどの数値には「数値は最新のガイドライン・添付文書の原本で確認してください」と一言添える。確かでないことは確かでないと言う。\n"+
+  "5. 採点以外の質問には、まず下の【報告書の抜粋】（この問題集の元になった、ガイドライン原本と照合済みの学習用報告書から、質問に関連する節を検索して取り出したもの）を根拠に答える。抜粋に答えがあれば、その内容を初学者にも分かる言葉で説明し、根拠にした節を「（報告書 3.4.1）」のように節番号で示す。抜粋の数値・基準・推奨クラスは書かれているとおりに使い、どの文書の値か（JCS2018 など）が書かれていれば添える。関連する周辺の内容が抜粋にあれば、それも合わせて説明してよい。\n"+
+  "6. 抜粋に答えが無い、または足りない部分は、その旨を「報告書には記載が見当たりません」と明示したうえで、あなたの一般的な医学知識で補ってよい。その部分は「一般的には…」と前置きして報告書の内容と区別し、用量・基準値・推奨クラスなどの数値には「数値はガイドライン・添付文書の原本で確認してください」と添える。抜粋とあなたの知識が食い違う場合は抜粋を優先し、違いがあることを伝える。確かでないことは確かでないと言う。\n"+
   "7. 平文で書く。Markdown の記号（#、*、表）は使わない。採点は300字程度まで、質問への回答は内容に応じて600字程度までを目安にし、求められればさらに詳しく書く。\n\n"+
-  "【問題データ】\n"+JSON.stringify(data,null,1)}
+  "【問題データ】\n"+JSON.stringify(data,null,1)+(ex?"\n\n【報告書の抜粋】\n"+ex.text:"")}
 
 var COPY={not_granted:"AI の利用が許可されていないため、採点は使えません。模範解答を見て自己採点してください。",
   sampling_disabled:"このアカウントでは AI を使えません。模範解答を見て自己採点してください。",
@@ -315,16 +342,22 @@ function applyAiAvailability(){var off=!sample||sampleDead;
   if(off){var s=$("aiState");s.hidden=false;s.textContent=sampleDead?(S&&S.mode==="basic"?"この表示では AI への質問は使えません。":deadMsg):"AI に接続しています…（つながらない場合は、模範解答を見て自己採点できます）"}}
 function abort(){if(ctl){ctl.abort();ctl=null}}
 
-function ask(userText,shown,isGrade){
+function ask(userText,shown,kind){var isGrade=kind==="grade";
   if(!sample||sampleDead)return;
   abort();ctl=new AbortController();var my=ctl;
   addMsg("me","あなた",shown);
   S.turns.push({role:"user",content:userText});
   var out=addMsg("ai","指導医 AI","考えています…");
   $("send").disabled=true;$("hint").disabled=true;$("stop").hidden=false;$("aiState").hidden=true;
-  var keyAtAsk=curKey(),sess=S;
-  sample([{role:"user",content:rules()}].concat(S.turns),{cache:false,signal:my.signal,onText:function(u){out.textContent=u.text}})
-  .then(function(r){out.textContent=r.text;if(sess!==S)return;sess.turns.push({role:"assistant",content:r.text});
+  var keyAtAsk=curKey(),sess=S,turns=S.turns.slice(),refs=null,bubble=out.parentNode;
+  if(kind==="ask")out.textContent="報告書を検索しています…";
+  (kind==="ask"?findExcerpts(userText):Promise.resolve(null)).then(function(ex){
+    if(my.signal.aborted)return Promise.reject({code:"cancelled"});
+    if(ex)refs=ex.ids;if(kind==="ask")out.textContent="考えています…";
+    return sample([{role:"user",content:rules(ex)}].concat(turns),{cache:false,signal:my.signal,onText:function(u){out.textContent=u.text}})})
+  .then(function(r){out.textContent=r.text;
+    if(kind==="ask")bubble.append(el("span","src refs",refs&&refs.length?"検索して AI に渡した報告書の節: "+refs.join("、"):"報告書を検索できなかったため、一般的な知識で答えています。"));
+    if(sess!==S)return;sess.turns.push({role:"assistant",content:r.text});
     if(isGrade&&curKey()===keyAtAsk){var m=/【判定】\s*(部分正解|不正解|正解)/.exec(r.text);
       if(m)record(m[1]==="正解"?"ok":m[1]==="部分正解"?"part":"ng");
       S.graded=true;fillModel();$("hint").hidden=true;
@@ -338,8 +371,8 @@ function ask(userText,shown,isGrade){
 }
 
 $("send").addEventListener("click",function(){var t=$("answer").value.trim();if(!t)return;$("answer").value="";
-  if(!S.graded)ask((single()?"【回答】":"【設問"+(S.step+1)+"への回答】")+"\n"+t,t,true);else ask(t,t,false)});
-$("hint").addEventListener("click",function(){ask(single()?"ヒントをください。答えそのものは言わないでください。":"設問"+(S.step+1)+"のヒントをください。答えそのものは言わないでください。","ヒントをください",false)});
+  if(!S.graded)ask((single()?"【回答】":"【設問"+(S.step+1)+"への回答】")+"\n"+t,t,"grade");else ask(t,t,"ask")});
+$("hint").addEventListener("click",function(){ask(single()?"ヒントをください。答えそのものは言わないでください。":"設問"+(S.step+1)+"のヒントをください。答えそのものは言わないでください。","ヒントをください","hint")});
 $("stop").addEventListener("click",abort);
 $("reveal").addEventListener("click",fillModel);
 $("model").addEventListener("click",function(e){var v=e.target&&e.target.getAttribute&&e.target.getAttribute("data-v");if(v)record(v)});
