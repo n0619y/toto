@@ -58,6 +58,7 @@ button.primary .count{color:inherit;opacity:.85}
 .qbar .id{font-family:var(--mono)}
 .sheet{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:18px;display:flex;flex-direction:column;gap:12px}
 .chip{display:inline-block;font-size:.76rem;letter-spacing:.04em;padding:1px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:700}
+.chip.aspect{background:transparent;border:1px solid var(--line);color:var(--muted);font-weight:500}
 .chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.part{background:var(--part-soft);color:var(--part)}.chip.ng{background:var(--ng-soft);color:var(--ng)}
 .vignette{background:var(--paper);border:1px solid var(--grid-strong);border-radius:4px;padding:12px 14px;white-space:pre-wrap;font-size:.94rem}
 .q{font-size:1.04rem;font-weight:500;white-space:pre-wrap;margin:0}
@@ -108,7 +109,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
   <section id="home" style="display:contents">
     <p class="note">学習用です。模範解答と解説は報告書の記載に基づきますが、診療の判断にはガイドライン・添付文書の原本を確認してください。症例はすべて架空です。AI の採点は目安です。質問には、元になった報告書から関連する節を検索して答えます。報告書に無い部分は AI の一般的な知識で補うので、その数値は原本で確認してください。</p>
     <ol class="levels">
-      <li><b>レベル1 基礎</b>　4択と穴埋め。その場で正誤が出ます。まずここから。</li>
+      <li><b>レベル1 基礎</b>　4択・穴埋め・○×。その場で正誤が出ます。まずここから。</li>
       <li><b>レベル2 記述</b>　短い記述で答え、AI が要点に照らして採点します。</li>
       <li><b>レベル3 症例</b>　架空の症例を、診断から治療・遠隔期まで段階的に考えます。</li>
       <li><b>単元を選ぶ</b>　疾患や分野を1つ選ぶと、その単元の問題だけを基礎→記述→症例の順に続けて解けます。</li>
@@ -125,7 +126,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
   <section id="quiz" hidden style="display:contents">
     <div class="qbar"><button class="quiet" id="back">← 章の一覧へ</button><span id="qwhere"></span><span id="qpos"></span><span class="id" id="qid"></span><span id="qstatus"></span></div>
     <div class="sheet">
-      <div class="row"><span class="chip" id="qtopic"></span><ol class="steps" id="qsteps" hidden></ol></div>
+      <div class="row"><span class="chip" id="qtopic"></span><span class="chip aspect" id="qaspect" hidden></span><ol class="steps" id="qsteps" hidden></ol></div>
       <div class="vignette" id="qvig" hidden></div>
       <p class="q" id="qtext"></p>
       <div class="choices" id="choices" hidden></div>
@@ -208,8 +209,10 @@ function renderHome(){
 
 function label(mode,x){return mode==="cases"?(x.disease||x.title||""):(x.topic||"")}
 function shuffled(list){for(var i=list.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=list[i];list[i]=list[j];list[j]=x}return list}
+var ASPECTS=["疫学","病態生理","症状・所見","診断","検査","急性期治療","慢性期治療","手術・カテーテル治療","薬剤","外来管理","予後・合併症","制度"];
+function arank(x){var i=ASPECTS.indexOf(x.aspect);return i<0?99:i}
 function grouped(mode,list){var order=[],by={};list.forEach(function(x){var k=label(mode,x);if(!by[k]){by[k]=[];order.push(k)}by[k].push(x)});
-  var out=[];order.forEach(function(k){out=out.concat(by[k])});return out}
+  var out=[];order.forEach(function(k){out=out.concat(mode==="basic"?by[k].map(function(x,i){return{x:x,i:i}}).sort(function(a,b){return arank(a.x)-arank(b.x)||a.i-b.i}).map(function(o){return o.x}):by[k])});return out}
 function begin(ch,entries,title){
   if($("onlyOpen").checked){var f=entries.filter(function(e){return itemOpen(e.mode,e.item)});if(f.length)entries=f}
   if(!entries.length)return;
@@ -220,7 +223,7 @@ function start(ch,mode){
   list=$("order").value==="random"&&mode!=="cases"?shuffled(list):grouped(mode,list);
   begin(ch,list.map(function(x){return{mode:mode,item:x}}))}
 function topicEntries(ch,T){var out=[];
-  listOf(ch,"basic").forEach(function(x){if(x.topic===T)out.push({mode:"basic",item:x})});
+  grouped("basic",listOf(ch,"basic").filter(function(x){return x.topic===T})).forEach(function(x){out.push({mode:"basic",item:x})});
   listOf(ch,"knowledge").forEach(function(x){if(x.topic===T||(x.q||"").indexOf(T)>=0)out.push({mode:"knowledge",item:x})});
   listOf(ch,"cases").forEach(function(x){var s=(x.disease||"")+" "+(x.title||"");if(x.disease===T||s.indexOf(T)>=0)out.push({mode:"cases",item:x})});
   return out}
@@ -250,6 +253,7 @@ function showStep(){
   $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+(S.title?"・"+(S.title.indexOf("復習")>=0?S.title:"単元「"+S.title+"」"):"")+"・"+modeName(S.ch,S.mode);
   $("qpos").textContent=(S.i+1)+" / "+S.list.length;$("qid").textContent=it.id;
   $("qtopic").textContent=single()?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
+  var qa=$("qaspect");qa.hidden=!it.aspect;qa.textContent=it.aspect||"";
   var vig=$("qvig");vig.hidden=single();vig.textContent=it.vignette||"";
   var ol=$("qsteps");ol.hidden=single();ol.textContent="";
   if(!single())it.steps.forEach(function(_,i){var v=PROG[it.id+"#"+i],li=el("li",(i===S.step?"now ":"")+(v||""),"設問"+(i+1));ol.append(li)});
@@ -327,7 +331,7 @@ function findExcerpts(question){return loadReport().then(function(r){if(!r)retur
   return{ids:list,text:picked.map(function(c){return"〔報告書 "+c.id+" "+c.title+"〕\n"+c.text}).join("\n\n")}})}
 
 function rules(ex){var it=cur(),data;
-  if(S.mode==="basic")data={種別:"基礎問題（"+(it.type==="mcq"?"4択":"穴埋め")+"）",問題:it.q,選択肢:it.choices,正解:basicAnswer(it),受験者の答え:S.mine,解説:it.explanation,出典:it.source};
+  if(S.mode==="basic")data={種別:"基礎問題（"+(it.type==="mcq"?"選択":"穴埋め")+"）",観点:it.aspect,問題:it.q,選択肢:it.choices,正解:basicAnswer(it),受験者の答え:S.mine,解説:it.explanation,出典:it.source};
   else if(S.mode==="knowledge")data={種別:"記述問題",問題:it.q,模範解答:it.answer,採点の要点:it.points,解説:it.explanation,出典:it.source};
   else data={種別:"症例検討",症例:it.vignette,設問:it.steps.map(function(s,i){return{番号:i+1,設問:s.q,模範解答:s.answer,採点の要点:s.points}}),解説:it.explanation,出典:it.source};
   return "あなたは小児循環器専門医を目指す医師を指導する指導医役です。下の【問題データ】を基準に受験者の回答を採点し、質問には幅広い医学知識で答えて、日本語で対話してください。\n\n"+
