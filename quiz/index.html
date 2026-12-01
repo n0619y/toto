@@ -217,6 +217,7 @@ function showStep(){
   $("answer").value="";$("answer").placeholder="記述で答えてください。箇条書きでも構いません。";
   $("answerLabel").textContent="あなたの回答";$("send").textContent="回答して採点を受ける";
   $("model").hidden=true;$("aiState").hidden=true;$("verdict").hidden=true;
+  $("model").parentNode.appendChild($("model"));
   $("hint").hidden=basic;$("reveal").hidden=basic;$("answerBox").hidden=basic;$("send").hidden=basic;
   var ch=$("choices"),cz=$("clozeBox");ch.hidden=true;cz.hidden=true;ch.textContent="";
   if(basic&&it.type==="mcq"){ch.hidden=false;(it.choices||[]).forEach(function(c,i){var b=el("button");b.append(el("span","k","ABCDE".charAt(i)),el("span",null,c));
@@ -232,6 +233,7 @@ function clozeRight(v,answers){var raw=String(v);try{raw=raw.normalize("NFKC")}c
     return /^-?\d+(\.\d+)?$/.test(raw)&&/^-?\d+(\.\d+)?$/.test(ar)&&parseFloat(raw)===parseFloat(ar)})}
 function afterBasic(ok,mine){var v=$("verdict");v.hidden=false;v.className="verdict "+(ok?"ok":"ng");v.textContent=ok?"正解":"不正解";
   record(ok?"ok":"ng");S.graded=true;S.mine=mine;fillModel();
+  $("answerBox").parentNode.insertBefore($("model"),$("answerBox"));
   $("answerBox").hidden=false;$("send").hidden=false;$("answerLabel").textContent="AI に質問する（任意）";
   $("answer").placeholder="解説で分からないところがあれば書いてください。";$("send").textContent="質問する";applyAiAvailability()}
 function judgeMcq(i){var it=cur(),bs=$("choices").children;if(S.graded)return;
@@ -244,7 +246,7 @@ $("clozeIn").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isCom
 
 function setNextLabel(){var last=single()||S.step>=cur().steps.length-1;
   $("next").textContent=!last?"次の設問へ →":(S.i<S.list.length-1?"次の問題へ →":"一覧に戻る")}
-function paintStatus(){var v=PROG[curKey()],s=$("qstatus");s.textContent="";if(v)s.append(el("span","chip "+v,"前回 "+LABEL[v]))}
+function paintStatus(){var v=PROG[curKey()],s=$("qstatus");s.textContent="";if(v)s.append(el("span","chip "+v,"記録 "+LABEL[v]))}
 function basicAnswer(it){return it.type==="mcq"?"ABCDE".charAt(it.correct)+"　"+(it.choices||[])[it.correct]:(it.answers||[])[0]+(it.unit?" "+it.unit:"")}
 function fillModel(){var it=cur(),st=curStep(),basic=S.mode==="basic";
   $("mAnswerHead").textContent=basic?"正解":"模範解答";
