@@ -77,6 +77,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 .model h3{font-family:var(--display);font-size:.84rem;letter-spacing:.06em;color:var(--muted);margin:6px 0 0}
 .model p{margin:0;white-space:pre-wrap}.model ul{margin:0;padding-left:1.3em}
 .src{font-size:.8rem;color:var(--muted)}
+#mSource{white-space:pre-wrap}
 .choices{display:flex;flex-direction:column;gap:8px}
 .choices button{text-align:left;padding:10px 14px;display:flex;gap:10px;align-items:baseline}
 .choices button .k{font-family:var(--mono);color:var(--muted);flex:none}
@@ -298,7 +299,7 @@ function fillModel(){var it=cur(),st=curStep(),basic=S.mode==="basic";
   var ul=$("mPoints");ul.textContent="";$("mPointsBox").hidden=basic;(st.points||[]).forEach(function(p){ul.append(el("li",null,p))});
   var last=single()||S.step>=it.steps.length-1,ex=single()?it.explanation:(last?it.explanation:"");
   $("mExplainBox").hidden=!ex;$("mExplain").textContent=ex||"";
-  $("mSource").textContent=it.source?"出典: "+it.source:"";$("model").hidden=false}
+  $("mSource").textContent=(it.source?"出典: "+it.source:"")+(it.checked?"\n原本との照合: "+it.checked:"");$("model").hidden=false}
 function record(v){PROG[curKey()]=v;save();paintStatus();
   if(!single()){var li=$("qsteps").children[S.step];if(li)li.className="now "+v}}
 
