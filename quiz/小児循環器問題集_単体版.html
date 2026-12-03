@@ -143,6 +143,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
         <button id="hint">ヒント</button>
         <button id="stop" hidden>止める</button>
         <button id="reveal">模範解答を見る</button>
+        <button id="prev">← 前へ</button>
         <button id="next">次へ →</button>
       </div>
       <p class="msg sys" id="aiState" hidden></p>
@@ -313,6 +314,7 @@ $("clozeGo").addEventListener("click",judgeCloze);
 $("clozeIn").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing){e.preventDefault();judgeCloze()}});
 
 function setNextLabel(){var last=single()||S.step>=cur().steps.length-1;
+  var pv=$("prev"),inCase=!single()&&S.step>0;pv.disabled=!inCase&&S.i===0;pv.textContent=inCase?"← 前の設問へ":"← 前の問題へ";
   $("next").textContent=!last?"次の設問へ →":(S.i<S.list.length-1?"次の問題へ →":"一覧に戻る")}
 function paintStatus(){var v=PROG[curKey()],s=$("qstatus");s.textContent="";if(v)s.append(el("span","chip "+v,"記録 "+LABEL[v]))}
 function basicAnswer(it){return it.type==="mcq"?"ABCDE".charAt(it.correct)+"　"+(it.choices||[])[it.correct]:(it.answers||[])[0]+(it.unit?" "+it.unit:"")}
@@ -418,6 +420,9 @@ $("next").addEventListener("click",function(){abort();
   if(!single()&&S.step<cur().steps.length-1){S.step++;addMsg("sys",null,"— 設問"+(S.step+1)+" —");showStep();return}
   if(S.i<S.list.length-1){S.i++;showItem();window.scrollTo(0,0)}else{clearSess();goHome()}});
 $("back").addEventListener("click",goHome);
+$("prev").addEventListener("click",function(){abort();
+  if(!single()&&S.step>0){S.step--;addMsg("sys",null,"— 設問"+(S.step+1)+" に戻りました —");showStep();return}
+  if(S.i>0){S.i--;showItem();window.scrollTo(0,0)}});
 $("resume").addEventListener("click",resume);
 $("reviewAll").addEventListener("click",function(){startReview(CHAPTERS)});
 function goHome(){abort();S=null;$("quiz").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)}
