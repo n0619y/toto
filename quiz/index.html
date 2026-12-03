@@ -95,6 +95,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
 .topics button .count{margin-left:6px}
 .opt select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);max-width:100%}
 .self{font-size:.86rem;color:var(--muted)}
+.resume{background:var(--accent-soft);border-radius:6px;padding:10px 12px}
 .msg .refs{display:block;margin-top:8px;padding-top:6px;border-top:1px dashed var(--line)}
 .self button{padding:4px 10px;font-size:.84rem}
 @media (max-width:480px){h1{font-size:1.3rem}.sheet{padding:14px}}
@@ -115,6 +116,7 @@ textarea{font:inherit;width:100%;min-height:110px;resize:vertical;border:1px sol
       <li><b>レベル3 症例</b>　架空の症例を、診断から治療・遠隔期まで段階的に考えます。</li>
       <li><b>単元を選ぶ</b>　疾患や分野を1つ選ぶと、その単元の問題だけを基礎→記述→症例の順に続けて解けます。</li>
     </ol>
+    <div class="row resume" id="resumeRow" hidden><button class="primary" id="resume">続きから再開する</button><span class="src" id="resumeInfo"></span></div>
     <div class="tally" id="tally" aria-live="polite"></div>
     <div class="row"><button id="reviewAll">間違えた問題を復習する</button><span class="src">不正解・部分正解だった問題だけを、全章から続けて出します。正解すると復習の対象から外れます。</span></div>
     <label class="opt"><input type="checkbox" id="onlyOpen"> 未回答と要復習（部分正解・不正解）だけを出題する</label>
@@ -183,6 +185,7 @@ function renderHome(){
   var t=tallyOf(all),box=$("tally");box.textContent="";
   [["設問",all.length],["正解",t.ok],["部分正解",t.part],["不正解",t.ng],["未回答",t.none]].forEach(function(p){
     var s=el("span");s.append(p[0]+" ");s.append(el("b",null,String(p[1])));box.append(s)});
+  var rs=loadSess();$("resumeRow").hidden=!rs;if(rs)$("resumeInfo").textContent=sessLabel(rs);
   var wa=wrongEntries(CHAPTERS).length,rb=$("reviewAll");rb.textContent="間違えた問題を復習する（"+wa+"問）";rb.disabled=!wa;
   var ul=$("chapters");ul.textContent="";
   CHAPTERS.forEach(function(c){var d=DATA[c];if(!d)return;
@@ -217,7 +220,7 @@ function grouped(mode,list){var order=[],by={};list.forEach(function(x){var k=la
 function begin(ch,entries,title){
   if($("onlyOpen").checked){var f=entries.filter(function(e){return itemOpen(e.mode,e.item)});if(f.length)entries=f}
   if(!entries.length)return;
-  S={ch:ch,list:entries,i:0,title:title||""};
+  S={ch:ch,ch0:ch,list:entries,i:0,title:title||""};
   $("home").hidden=true;$("quiz").hidden=false;showItem();window.scrollTo(0,0)}
 function start(ch,mode){
   var list=listOf(ch,mode).slice();
@@ -243,6 +246,25 @@ function wrongEntries(chs){var out=[];chs.forEach(function(c){
     if(w)out.push({mode:m,item:x,ch:c})})})});return out}
 function startReview(chs){var e=wrongEntries(chs);if(e.length)begin(e[0].ch,e,"間違えた問題の復習")}
 
+var SKEY="pedcard-quiz-session-v1";
+function saveSess(){if(!S)return;try{localStorage.setItem(SKEY,JSON.stringify({ch:S.ch0||S.ch,title:S.title||"",i:S.i,step:S.step||0,
+  e:S.list.map(function(x){return[x.mode,x.item.id,x.ch||0]})}))}catch(e){}}
+function clearSess(){try{localStorage.removeItem(SKEY)}catch(e){}}
+function loadSess(){var d;try{d=JSON.parse(localStorage.getItem(SKEY)||"null")}catch(e){d=null}
+  if(!d||!d.e||!d.e.length)return null;
+  var idx={};CHAPTERS.forEach(function(c){["basic","knowledge","cases"].forEach(function(m){listOf(c,m).forEach(function(x){idx[m+"|"+x.id]={item:x,ch:c}})})});
+  var list=[],pos=0;d.e.forEach(function(r,k){var f=idx[r[0]+"|"+r[1]];if(!f){if(k<d.i)pos--;return}
+    list.push(r[2]?{mode:r[0],item:f.item,ch:f.ch}:{mode:r[0],item:f.item})});
+  if(!list.length)return null;
+  var i=Math.max(0,Math.min(list.length-1,d.i+pos));
+  return{ch:d.ch,title:d.title,list:list,i:i,step:d.step||0,kept:pos===0}}
+function sessLabel(s){var e=s.list[s.i],c=e.ch||s.ch,d=DATA[c]||{};
+  return "第"+c+"章 "+(d.title||"")+(s.title?"・"+(s.title.indexOf("復習")>=0?s.title:"単元「"+s.title+"」"):"")+"・"+modeName(c,e.mode)+"　"+(s.i+1)+" / "+s.list.length+" 問目から"}
+function resume(){var s=loadSess();if(!s)return;
+  S={ch:s.ch,ch0:s.ch,list:s.list,i:s.i,title:s.title};
+  $("home").hidden=true;$("quiz").hidden=false;showItem();
+  var e=S.list[S.i];if(s.kept&&e.mode==="cases"&&s.step>0&&s.step<e.item.steps.length){S.step=s.step;showStep()}
+  window.scrollTo(0,0)}
 function single(){return S.mode!=="cases"}
 function cur(){return S.list[S.i].item}
 function curKey(){return single()?cur().id:cur().id+"#"+S.step}
@@ -250,7 +272,7 @@ function curStep(){return single()?cur():cur().steps[S.step]}
 
 function showItem(){var e0=S.list[S.i];S.mode=e0.mode;if(e0.ch)S.ch=e0.ch;S.step=0;S.turns=[];$("thread").textContent="";showStep()}
 function showStep(){
-  var it=cur(),st=curStep(),d=DATA[S.ch],basic=S.mode==="basic";S.graded=false;abort();
+  var it=cur(),st=curStep(),d=DATA[S.ch],basic=S.mode==="basic";S.graded=false;abort();saveSess();
   $("qwhere").textContent="第"+S.ch+"章 "+(d.title||"")+(S.title?"・"+(S.title.indexOf("復習")>=0?S.title:"単元「"+S.title+"」"):"")+"・"+modeName(S.ch,S.mode);
   $("qpos").textContent=(S.i+1)+" / "+S.list.length;$("qid").textContent=it.id;
   $("qtopic").textContent=single()?(it.topic||""):((it.disease?it.disease+"：":"")+(it.title||""));
@@ -393,13 +415,14 @@ $("reveal").addEventListener("click",fillModel);
 $("model").addEventListener("click",function(e){var v=e.target&&e.target.getAttribute&&e.target.getAttribute("data-v");if(v)record(v)});
 $("next").addEventListener("click",function(){abort();
   if(!single()&&S.step<cur().steps.length-1){S.step++;addMsg("sys",null,"— 設問"+(S.step+1)+" —");showStep();return}
-  if(S.i<S.list.length-1){S.i++;showItem();window.scrollTo(0,0)}else goHome()});
+  if(S.i<S.list.length-1){S.i++;showItem();window.scrollTo(0,0)}else{clearSess();goHome()}});
 $("back").addEventListener("click",goHome);
+$("resume").addEventListener("click",resume);
 $("reviewAll").addEventListener("click",function(){startReview(CHAPTERS)});
 function goHome(){abort();S=null;$("quiz").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)}
 $("resetAll").addEventListener("click",function(){$("resetConfirm").hidden=false});
 $("resetNo").addEventListener("click",function(){$("resetConfirm").hidden=true});
-$("resetYes").addEventListener("click",function(){PROG={};save();$("resetConfirm").hidden=true;renderHome()});
+$("resetYes").addEventListener("click",function(){PROG={};save();clearSess();$("resetConfirm").hidden=true;renderHome()});
 
 function getJson(u){return fetch(u).then(function(r){if(!r.ok)throw 0;return r.json()})}
 Promise.all(CHAPTERS.map(function(c){var n=("0"+c).slice(-2);
