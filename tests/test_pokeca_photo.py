@@ -100,3 +100,22 @@ def test_report_files(tmp_path):
     assert len(list(csv.DictReader(open(files[1], encoding="utf-8-sig")))) == 3
     page = files[2].read_text(encoding="utf-8")
     assert "ミュウ &lt;ex&gt;" in page and "2026-11-20" in page
+
+
+def test_match_fills_number_from_page_titles(tmp_path):
+    from pokeca.photo import match
+
+    assert match.numbers_in("ピカチュウ ２９１/SM-P ポケモンパン / リザードンex 134/108 2018/10/01") == ["291/SM-P", "134/108"]
+    web = {"pagesWithMatchingImages": [{"pageTitle": "ピカチュウ <b>291/SM-P</b> プロモ"}, {"pageTitle": "PSA10 ピカチュウ 291/SM-P"},
+                                       {"pageTitle": "ピカチュウ 395/SM-P"}], "bestGuessLabels": [{"label": "pikachu daiichi pan"}]}
+    assert match.decide(match.parse(web)) == "291/SM-P"
+    assert match.decide(match.parse({"pagesWithMatchingImages": [{"pageTitle": "ピカチュウ 291/SM-P"}]})) == ""   # 1件だけでは決めない
+
+    path = tmp_path / "p.jpg"
+    Image.new("RGB", (400, 300)).save(path)
+    photo = {"file": "p.jpg", "cards": [card(), card(col=2, number="001/SM-P")]}
+    http = SimpleNamespace(post=lambda *a, **k: SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: {"responses": [{"webDetection": web}]}))
+    assert match.match_photo(str(path), photo, key="k", http=http) == 1
+    assert photo["cards"][0]["number"] == "291/SM-P" and photo["cards"][0]["number_from"] == "画像検索"
+    assert photo["cards"][1]["number"] == "001/SM-P"                     # 読めていた番号はそのまま
