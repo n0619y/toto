@@ -12,3 +12,5 @@ openpyxl>=3.1.2          # 監修チェックリストExcel生成
 markdown>=3.5            # Markdown→HTML変換
 Jinja2>=3.1.2            # HTMLテンプレート描画
 tzdata>=2024.1           # Windows で日本時間を扱うため（ポイ活カンパニー）
+Pillow>=10.0             # 写真の切り出し（ポケカの写真読み取り）
+pydantic>=2.0            # 読み取り結果の形の定義（ポケカの写真読み取り）

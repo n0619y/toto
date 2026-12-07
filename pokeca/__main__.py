@@ -8,6 +8,9 @@
   python -m pokeca stock set ID [--status ..] [--grade PSA10] [--cert ..] [--sold-to 店 --sold-price 円]
   python -m pokeca psa-export [--out 依頼.csv] [--mark 注文番号]   鑑定に出す在庫の一覧
   python -m pokeca sell-plan                         在庫ごとの最高値の買取店
+  python -m pokeca photo read 写真.jpg [写真2.jpg ..]  写真からカードを読み取って一覧にする（ANTHROPIC_API_KEY が必要）
+  python -m pokeca photo sales                       読み取ったカードの PSA10 の成約を取得する（SCRYDEX_API_KEY が必要）
+  python -m pokeca photo report                      一覧（CSV・HTML）を書き直す
 """
 
 from __future__ import annotations
@@ -38,6 +41,41 @@ def write_csv(path: str | None, rows: list[dict]) -> None:
     if path:
         f.close()
         print(f"{len(rows)}件を {path} に書き出しました")
+
+
+def photo(args, cfg: dict) -> int:
+    from dotenv import load_dotenv
+
+    from .photo import report
+
+    load_dotenv(ROOT / ".env")
+    cards_path, sales_path = Path(args.dir) / "cards.json", Path(args.dir) / "sales.json"
+    try:
+        if args.sub == "read":
+            from .photo import reader
+            rows, cols = (int(v) for v in args.grid.lower().split("x")) if args.grid else (None, None)
+            doc = report.load(cards_path, {"photos": []})
+            for path in args.images:
+                cards = reader.read_photo(path, rows=rows, cols=cols)
+                name = Path(path).name
+                doc["photos"] = [p for p in doc["photos"] if p["file"] != name] + [{"file": name, "cards": cards}]
+                report.save(cards_path, doc)          # 1枚ごとに保存（途中で失敗しても読めた分は残す）
+                print(f"{name}: {len(cards)}枚を読み取りました")
+        elif args.sub == "sales":
+            from .photo import sales
+            doc = report.load(cards_path, {"photos": []})
+            known = {} if args.refresh else report.load(sales_path, {})
+            report.save(sales_path, sales.fetch(report.flatten(doc), sales.Scrydex(), known, args.limit))
+    except RuntimeError as exc:
+        print(exc)
+        return 1
+    doc = report.load(cards_path, {"photos": []})
+    if not doc["photos"]:
+        print(f"{cards_path} がありません。先に photo read を実行してください")
+        return 1
+    for p in report.write_all(args.dir, doc, report.load(sales_path, {}), float(cfg["usd_jpy"])):
+        print(f"書き出し: {p}")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -81,9 +119,22 @@ def main(argv=None) -> int:
     ex.add_argument("--mark", metavar="注文番号", help="書き出した在庫を「鑑定中」にし、費用を按分して記録する")
 
     sub.add_parser("sell-plan")
+
+    ph = sub.add_parser("photo")
+    ph.add_argument("--dir", default=str(ROOT / "data" / "pokeca_photo"), help="読み取り結果と一覧を置くフォルダ")
+    phs = ph.add_subparsers(dest="sub", required=True)
+    rd = phs.add_parser("read")
+    rd.add_argument("images", nargs="+")
+    rd.add_argument("--grid", metavar="行x列", help="並びが分かっているとき（例 3x8）。省略時は写真から判断する")
+    sl = phs.add_parser("sales")
+    sl.add_argument("--limit", type=int, default=5, help="1枚あたり残す成約の件数")
+    sl.add_argument("--refresh", action="store_true", help="取得済みのカードも取り直す")
+    phs.add_parser("report")
     args = p.parse_args(argv)
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    if args.cmd == "photo":
+        return photo(args, cfg)
     db = DB(args.db)
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
 
