@@ -47,6 +47,8 @@ def card_rows(cards: list[dict], sales: dict, usd_jpy: float) -> list[dict]:
             "特徴": "、".join(c["features"]), "ワザ": "、".join(c["attacks"]), "収録の推定": c["set_guess"],
             "値札(円)": c["sticker_price"] if c["sticker_price"] is not None else "", "値札の表示": c["sticker_text"],
             "読み取りの自信": c["confidence"], "確認事項": c["note"],
+            "番号の出どころ": c.get("number_from", "写真" if c["number"] else ""),
+            "画像検索の候補": " | ".join((c.get("web") or {}).get("titles", [])[:3]),
             "PSA10 直近の成約日": latest["date"] if latest else "",
             "PSA10 直近の成約額": latest["price"] if latest else "", "通貨": latest["currency"] if latest else "",
             "円換算": (to_jpy(latest, usd_jpy) or "") if latest else "",

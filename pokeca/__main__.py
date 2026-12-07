@@ -9,6 +9,7 @@
   python -m pokeca psa-export [--out 依頼.csv] [--mark 注文番号]   鑑定に出す在庫の一覧
   python -m pokeca sell-plan                         在庫ごとの最高値の買取店
   python -m pokeca photo read 写真.jpg [写真2.jpg ..]  写真からカードを読み取って一覧にする（ANTHROPIC_API_KEY が必要）
+  python -m pokeca photo match 写真.jpg [..]           1枚ずつ画像検索にかけて番号を補う（GOOGLE_VISION_API_KEY が必要）
   python -m pokeca photo sales                       読み取ったカードの PSA10 の成約を取得する（SCRYDEX_API_KEY が必要）
   python -m pokeca photo report                      一覧（CSV・HTML）を書き直す
 """
@@ -61,6 +62,17 @@ def photo(args, cfg: dict) -> int:
                 doc["photos"] = [p for p in doc["photos"] if p["file"] != name] + [{"file": name, "cards": cards}]
                 report.save(cards_path, doc)          # 1枚ごとに保存（途中で失敗しても読めた分は残す）
                 print(f"{name}: {len(cards)}枚を読み取りました")
+        elif args.sub == "match":
+            from .photo import match
+            doc = report.load(cards_path, {"photos": []})
+            for path in args.images:
+                ph = next((p for p in doc["photos"] if p["file"] == Path(path).name), None)
+                if not ph:
+                    print(f"{Path(path).name}: 先に photo read で読み取ってください")
+                    continue
+                n = match.match_photo(path, ph, redo=args.redo)
+                report.save(cards_path, doc)
+                print(f"{ph['file']}: 画像検索で番号を補えたカード {n}枚")
         elif args.sub == "sales":
             from .photo import sales
             doc = report.load(cards_path, {"photos": []})
@@ -126,6 +138,9 @@ def main(argv=None) -> int:
     rd = phs.add_parser("read")
     rd.add_argument("images", nargs="+")
     rd.add_argument("--grid", metavar="行x列", help="並びが分かっているとき（例 3x8）。省略時は写真から判断する")
+    mt = phs.add_parser("match")
+    mt.add_argument("images", nargs="+")
+    mt.add_argument("--redo", action="store_true", help="検索済みのカードもやり直す")
     sl = phs.add_parser("sales")
     sl.add_argument("--limit", type=int, default=5, help="1枚あたり残す成約の件数")
     sl.add_argument("--refresh", action="store_true", help="取得済みのカードも取り直す")

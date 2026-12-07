@@ -478,6 +478,7 @@ python -m pokeca sell-plan                      # 在庫ごとの最高値の買
 
 ```bash
 python -m pokeca photo read 写真1.jpg 写真2.jpg     # 写真 → カードの一覧（.env の ANTHROPIC_API_KEY を使う）
+python -m pokeca photo match 写真1.jpg 写真2.jpg    # 1枚ずつ画像検索にかけて番号を補う（GOOGLE_VISION_API_KEY）
 python -m pokeca photo sales                        # 各カードの PSA10 の成約を取得（SCRYDEX_API_KEY, SCRYDEX_TEAM_ID）
 python -m pokeca photo report                       # 一覧を書き直すだけ
 ```
@@ -493,6 +494,9 @@ python -m pokeca photo report                       # 一覧を書き直すだ�
 
 - **読み取り**: 写真全体だと 1 枚が小さく番号や値札の桁が読めないので、行ごとに 4 枚ずつ切って拡大してから読ませる。
   読めなかった項目は空欄のままにし、自信の低い行は一覧で色を付ける。写真は大きいほど番号まで読める。
+- **画像検索での補完**: 番号が読めない解像度でも、Google レンズのように絵柄で探せば特定できる。
+  カードを 1 枚ずつ切り抜いて Google Cloud Vision API（ウェブ検出）にかけ、一致したページの題名に
+  2 件以上出てきた番号を採用する。写真から読めた番号があるときは上書きしない。呼び出しは未実施。
 - **成約の取得元**: Scrydex の公式 API（eBay などの海外の成約、主にドル建て）。
   スニーカーダンク・メルカリ・magi は規約で自動取得を禁じているので使わない。国内の成約を規約の範囲で自動取得できる先は見つかっていない。
 - **カードの照合**: 同じ名前のカードは何種類もあるので、番号（無ければ名前と HP）で 1 つに絞れたときだけ成約を取る。
