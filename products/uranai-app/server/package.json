@@ -1,0 +1,17 @@
+{
+  "name": "uranai-app-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "dev:mock": "MOCK=1 node dev.mjs",
+    "test": "node ../test/engines.test.mjs && node ../test/server.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
