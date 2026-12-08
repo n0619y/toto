@@ -15,6 +15,7 @@
 | 仕入れ・在庫 | `.claude/agents/pokeca-zaiko.md` | 写真・レシートからの在庫登録、在庫の Excel、棚卸し |
 | 鑑定 | `.claude/agents/pokeca-kantei.md` | PSA の提出・結果・料金調整、FedEx |
 | 販売・買取 | `.claude/agents/pokeca-hanbai.md` | 買取表、売却先、素体の郵送買取、告知文 |
+| リサーチ・マーケット | `.claude/agents/pokeca-market.md` | 国内外の販路の調査、売り込み先の候補、営業の連絡文の下書き |
 | 経理 | `.claude/agents/pokeca-keiri.md` | 領収書、税理士向けの月次資料 |
 | 開発 | `.claude/agents/pokeca-kaihatsu.md` | 道具のコードの修正とテスト |
 
