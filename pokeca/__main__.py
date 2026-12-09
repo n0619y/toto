@@ -12,6 +12,8 @@
   python -m pokeca photo match 写真.jpg [..]           1枚ずつ画像検索にかけて番号を補う（GOOGLE_VISION_API_KEY が必要）
   python -m pokeca photo sales                       読み取ったカードの PSA10 の成約を取得する（SCRYDEX_API_KEY が必要）
   python -m pokeca photo report                      一覧（CSV・HTML）を書き直す
+  python -m pokeca psa-watch --events events.jsonl --state state.json --out 出力フォルダ
+                                                     PSA の納期の見張り（書式は pokeca/psa/README.md）
 """
 
 from __future__ import annotations
@@ -90,6 +92,35 @@ def photo(args, cfg: dict) -> int:
     return 0
 
 
+def psa_watch(args, cfg: dict, parser) -> int:
+    from datetime import date
+
+    from .psa import watch
+
+    wcfg = dict(cfg.get("psa_watch") or {})
+    if args.recent is not None:
+        wcfg["recent_n"] = args.recent
+    if args.threshold is not None:
+        wcfg["threshold_days"] = args.threshold
+    official = {}
+    for item in args.official:
+        plan, _, days = item.partition("=")
+        try:
+            official[plan.strip()] = float(days)
+        except ValueError:
+            parser.error(f"--official は プラン=日数 の形で指定してください: {item}")
+    today = date.fromisoformat(args.today) if args.today else datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    try:
+        res = watch.run(args.events, args.state, args.out, today, wcfg, official, save=not args.no_save)
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 1
+    print(res["text"], end="")
+    print(f"提出 {len(res['submissions'])} 件、未返送の見込み {len(res['forecast'])} 件、"
+          f"異常 {len(res['anomalies'])} 件。出力: {args.out}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="pokeca")
     p.add_argument("--db", default=str(ROOT / "data" / "pokeca.db"))
@@ -145,11 +176,24 @@ def main(argv=None) -> int:
     sl.add_argument("--limit", type=int, default=5, help="1枚あたり残す成約の件数")
     sl.add_argument("--refresh", action="store_true", help="取得済みのカードも取り直す")
     phs.add_parser("report")
+
+    pw = sub.add_parser("psa-watch")
+    pw.add_argument("--events", nargs="+", required=True, help="メール 1 通 = 1 行の JSON Lines（リポジトリの外に置く）")
+    pw.add_argument("--state", required=True, help="前回の基準を保存するファイル（リポジトリの外に置く）")
+    pw.add_argument("--out", required=True, help="出力フォルダ（リポジトリの外に置く）")
+    pw.add_argument("--today", help="今日の日付（省略時は日本時間の今日）")
+    pw.add_argument("--recent", type=int, help="直近の実績に使う件数（既定は設定の recent_n = 10）")
+    pw.add_argument("--threshold", type=float, help="延び・縮みを知らせる日数（既定は設定の threshold_days = 7）")
+    pw.add_argument("--official", action="append", default=[], metavar="プラン=日数",
+                    help="公式の目安日数を手で渡す（例 --official Value=45）。何度でも指定できる")
+    pw.add_argument("--no-save", action="store_true", help="state を書き換えない（試しに動かすとき）")
     args = p.parse_args(argv)
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     if args.cmd == "photo":
         return photo(args, cfg)
+    if args.cmd == "psa-watch":
+        return psa_watch(args, cfg, p)
     db = DB(args.db)
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
 
