@@ -52,3 +52,27 @@ x_accounts:
 # 投稿で使われる通称 → カード。番号が書かれていない投稿を照合するために、確認できたものから足す。
 aliases: {}
 #  エクバリーリエ: {number: "397/SM-P", name: "リーリエ"}
+
+# --- PSA の納期の見張り（python -m pokeca psa-watch） --------------------------
+psa_watch:
+  timezone: Asia/Tokyo         # メールの日時（UTC）を日付に直すときのタイムゾーン
+  recent_n: 10                 # 直近の実績に使う件数（返送日が新しい順）
+  min_samples: 3               # 実績がこの件数に満たないうちは、見込みを出さない
+  threshold_days: 7            # 直近の中央値がこれ以上延びた/縮んだら知らせる
+  official_threshold_days:     # 公式の目安日数の変化を知らせる幅。空なら threshold_days と同じ
+  grade_overdue_days:          # 受領からこの日数でグレード通知が無ければ異常。空なら「直近の 75%点 + 下の値」
+  grade_overdue_margin_days: 14
+  ship_overdue_days: 14        # グレード確定からこの日数で発送/Vault の通知が無ければ異常
+  # 1枚あたりの鑑定料（ドル）。★仮の値。出どころ: 2026-12 初めに見た第三者のまとめ記事。
+  # PSA 公式の料金ページはこの環境から開けず、未確認。料金が改定されたらここを直す。
+  # 請求額 ÷ 枚数 がこの表のどれかに近い（差が plan_tolerance_usd 以内）とき、そのプランと推定する。
+  plans_usd:
+    Bulk: 31.99
+    Value: 39.99
+    Standard: 59.99
+    Priority: 79.99
+    Express: 199
+  plan_tolerance_usd: 1.0
+  # 公式の目安日数（プランごと）。公式ページをこの環境から開けないため、手で入れる。空なら比較しない。
+  # コマンドの --official プラン=日数 でも渡せる（そちらが優先）。
+  official_days: {}
