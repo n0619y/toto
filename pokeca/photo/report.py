@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import html
 import json
+from urllib.parse import urlencode
 from pathlib import Path
 
 
@@ -22,6 +23,17 @@ def search_words(card: dict) -> str:
     parts = [card.get("name_en") or card["name"], card.get("number", ""),
              "Japanese" if card.get("language") == "日本語" else "", "PSA 10"]
     return " ".join(p for p in parts if p)
+
+
+def komp_url(card: dict) -> str:
+    """Komp TCG（スニダンの成約も載せている相場サイト）で、このカードの成約を人が開くためのリンク。
+
+    Komp の規約は機械での取得を禁じているので、プログラムからは読まない。リンクを置くだけにする。
+    検索語は「英語名 + 番号の先頭」（PSA のラベルの書き方に合わせる）。当たり方は未検証。
+    """
+    head = (card.get("number") or "").split("/")[0].lstrip("0")
+    q = " ".join(x for x in (card.get("name_en") or card["name"], head) if x)
+    return "https://app.komptcg.com/card-search?" + urlencode({"q": q, "mode": "sales"})
 
 
 def to_jpy(sale: dict, usd_jpy: float) -> int | None:
@@ -52,7 +64,7 @@ def card_rows(cards: list[dict], sales: dict, usd_jpy: float) -> list[dict]:
             "PSA10 直近の成約日": latest["date"] if latest else "",
             "PSA10 直近の成約額": latest["price"] if latest else "", "通貨": latest["currency"] if latest else "",
             "円換算": (to_jpy(latest, usd_jpy) or "") if latest else "",
-            "成約の照合": s.get("match", "未取得"), "検索語": search_words(c),
+            "成約の照合": s.get("match", "未取得"), "検索語": search_words(c), "Kompで見る": komp_url(c),
         })
     return rows
 
@@ -64,38 +76,75 @@ def sale_rows(cards: list[dict], sales: dict, usd_jpy: float) -> list[dict]:
             for c in cards for s in (sales.get(c["id"]) or {}).get("sales") or []]
 
 
-CSS = """body{font-family:system-ui,sans-serif;margin:12px;color:#222}h1{font-size:1.2rem}h2{font-size:1rem;margin-top:1.6em}
-table{border-collapse:collapse;width:100%;font-size:.85rem}th,td{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left;vertical-align:top}
-th{position:sticky;top:0;background:#f4f4f4}td.n{text-align:right;white-space:nowrap}.low{background:#fff4e5}.sub{color:#666;font-size:.78rem}
-.wrap{overflow-x:auto}"""
+# 黒地に角丸のパネルを並べる見た目。補助の文字も明るめの灰色にして、屋外のスマホでも読めるコントラストにする
+CSS = """*{box-sizing:border-box}body{margin:0;padding:16px;background:#000;color:#fff;
+font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;line-height:1.5}
+h1{font-size:1.35rem;margin:4px 0 12px}h2{font-size:1.1rem;margin:28px 0 12px;color:#c9c9d1;font-weight:600}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.box,.card{border:1.5px solid #34343b;border-radius:16px;background:#0b0b0d;padding:14px 16px}
+.lab{color:#b4b4bd;font-size:.85rem;letter-spacing:.04em}.big{font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.card.warn{border-color:#b7791f}.head{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+.pos{display:inline-block;border:1px solid #55555e;border-radius:8px;padding:0 8px;font-size:.8rem;color:#c9c9d1;margin-right:6px}
+.name{font-size:1.15rem;font-weight:700}.sub{color:#b4b4bd;font-size:.88rem}.note{color:#ffc163;font-size:.88rem;margin-top:4px}
+.price{text-align:right;white-space:nowrap}.row{display:flex;justify-content:space-between;align-items:baseline;
+border-top:1px solid #2a2a30;margin-top:12px;padding-top:10px}
+.up{color:#5fe07a}.down{color:#ff7b72}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+th{color:#b4b4bd;font-weight:500;font-size:.8rem;text-align:left;padding:6px 4px;background:#1b1b20}
+td{padding:9px 4px;border-top:1px solid #2a2a30;font-size:.95rem}td.n,th.n{text-align:right}td.src{color:#c9c9d1}
+a.btn{display:inline-block;margin-top:12px;border:1.5px solid #55555e;border-radius:10px;padding:8px 14px;color:#fff;
+text-decoration:none;font-size:.92rem}a.btn:active{background:#1b1b20}"""
+
+
+def average_jpy(sale_list: list[dict], usd_jpy: float, n: int = 5) -> int | None:
+    """直近 n 件の成約の平均（円）。円に直せない通貨が混ざっていたら、その件は除く。"""
+    vals = [v for v in (to_jpy(x, usd_jpy) for x in sale_list[:n]) if v]
+    return round(sum(vals) / len(vals)) if vals else None
 
 
 def to_html(cards: list[dict], sales: dict, usd_jpy: float, title: str) -> str:
     e = html.escape
-    yen = lambda v: f"{v:,}円" if isinstance(v, (int, float)) else ""
-    parts = [f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-             f"<title>{e(title)}</title><style>{CSS}</style><h1>{e(title)}</h1>",
-             f"<p class=sub>{len(cards)}枚。色の付いた行は読み取りに確認が必要なもの。"
-             f"円換算は 1ドル={usd_jpy:g}円（config/pokeca.yaml の値）。</p>"]
+    yen = lambda v: f"¥{v:,.0f}" if isinstance(v, (int, float)) else "—"
+    total = sum(c["sticker_price"] or 0 for c in cards)
+    checks = sum(1 for c in cards if c["confidence"] == "低" or c["note"])
+    with_sales = sum(1 for c in cards if (sales.get(c["id"]) or {}).get("sales"))
+    box = lambda lab, val: f"<div class=box><div class=lab>{lab}</div><div class=big>{val}</div></div>"
+    parts = [f"<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+             f"<meta name=color-scheme content=dark><title>{e(title)}</title><style>{CSS}</style><h1>{e(title)}</h1>",
+             "<div class=sum>", box("カード", f"{len(cards)}枚"), box("値札の合計", yen(total)),
+             box("PSA10 の成約あり", f"{with_sales}枚"), box("要確認", f"{checks}枚"), "</div>",
+             f"<p class=sub>オレンジの枠は読み取りに確認が必要なカード。円換算は 1ドル={usd_jpy:g}円。</p>"]
     for photo in dict.fromkeys(c["photo"] for c in cards):
-        parts.append(f"<h2>{e(photo)}</h2><div class=wrap><table><tr><th>位置<th>カード<th>値札<th>PSA10 の成約（新しい順）</tr>")
+        parts.append(f"<h2>{e(photo)}</h2><div class=grid>")
         for c in (c for c in cards if c["photo"] == photo):
             s = sales.get(c["id"]) or {}
-            if s.get("sales"):
-                sale_html = "<br>".join(
-                    f'{e(x["date"])} {x["price"]:,.0f} {e(x["currency"])}'
-                    + (f' <span class=sub>(約{to_jpy(x, usd_jpy):,}円)</span>' if to_jpy(x, usd_jpy) else "")
-                    for x in s["sales"])
-            else:
-                sale_html = f'<span class=sub>{e(s.get("match", "未取得"))}</span>'
-            detail = " / ".join(x for x in (c["number"], c["era"], f'HP{c["hp"]}' if c["hp"] else "",
+            lst = s.get("sales") or []
+            detail = " · ".join(x for x in (c["number"], c["era"], f'HP{c["hp"]}' if c["hp"] else "",
                                             f'LV.{c["level"]}' if c["level"] else "", "、".join(c["features"]),
                                             c["set_guess"]) if x)
-            note = f'<br><span class=sub>⚠ {e(c["note"])}</span>' if c["note"] else ""
-            low = " class=low" if c["confidence"] == "低" or c["note"] else ""
-            parts.append(f'<tr{low}><td>{c["row"]}-{c["col"]}<td><b>{e(c["name"])}</b><br><span class=sub>{e(detail)}</span>{note}'
-                         f'<td class=n>{yen(c["sticker_price"])}<td>{sale_html}</tr>')
-        parts.append("</table></div>")
+            warn = " warn" if c["confidence"] == "低" or c["note"] else ""
+            parts.append(f'<div class="card{warn}"><div class=head><div><span class=pos>{c["row"]}-{c["col"]}</span>'
+                         f'<span class=name>{e(c["name"])}</span><div class=sub>{e(detail)}</div>'
+                         + (f'<div class=note>⚠ {e(c["note"])}</div>' if c["note"] else "")
+                         + f'</div><div class=price><div class=lab>値札</div><div class=big>{yen(c["sticker_price"])}</div></div></div>')
+            if lst:
+                avg = average_jpy(lst, usd_jpy)
+                diff = ""
+                if avg and c["sticker_price"]:
+                    d = avg - c["sticker_price"]
+                    diff = f' <span class="{"up" if d >= 0 else "down"}">({"+" if d >= 0 else "−"}{yen(abs(d))})</span>'
+                parts.append(f'<div class=row><span class=lab>PSA10 直近{min(5, len(lst))}件の平均</span>'
+                             f'<span class=big>{yen(avg)}</span></div><div class=sub style="text-align:right">値札との差{diff}</div>'
+                             "<table><tr><th>取得元<th class=n>金額<th class=n>円換算<th class=n>成約日</tr>")
+                for x in lst:
+                    parts.append(f'<tr><td class=src>{e(x["source"] or "—")}<td class=n>{x["price"]:,.0f} {e(x["currency"])}'
+                                 f'<td class=n>{yen(to_jpy(x, usd_jpy))}<td class=n>{e(x["date"])}</tr>')
+                parts.append("</table>")
+            else:
+                parts.append(f'<div class=row><span class=lab>PSA10 の成約</span><span class=sub>{e(s.get("match", "未取得"))}</span></div>')
+            parts.append(f'<a class=btn href="{e(komp_url(c))}" target=_blank rel=noopener>Komp で成約を見る ↗</a></div>')
+        parts.append("</div>")
     return "".join(parts)
 
 

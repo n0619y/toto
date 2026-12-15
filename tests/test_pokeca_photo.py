@@ -119,3 +119,8 @@ def test_match_fills_number_from_page_titles(tmp_path):
     assert match.match_photo(str(path), photo, key="k", http=http) == 1
     assert photo["cards"][0]["number"] == "291/SM-P" and photo["cards"][0]["number_from"] == "画像検索"
     assert photo["cards"][1]["number"] == "001/SM-P"                     # 読めていた番号はそのまま
+
+
+def test_komp_link_uses_english_name_and_number_head():
+    assert report.komp_url(card(number="091/SM-P")) == "https://app.komptcg.com/card-search?q=Pikachu+91&mode=sales"
+    assert report.komp_url(card(name_en="", name="ミュウ")).endswith("q=%E3%83%9F%E3%83%A5%E3%82%A6&mode=sales")
