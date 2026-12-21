@@ -57,6 +57,7 @@ class ParsedEvent:
     unavailable_night: bool = False
     note_only: bool = False  # "1st不可" のような制約: コマには入れずコメントに残す
     duty: str | None = None  # "night" (当直) / "day" (日直): その人がその時間帯の当番 (1st) を兼務する
+    request: str | None = None  # "1st" / "2nd": その日はこの当番に入りたいという指定 (予定表に "1st" と書く)
     priority: int = 1  # 大きいほど優先 (同じコマに複数の予定があるとき)
 
 
@@ -118,8 +119,20 @@ def _slot_of_hour(h: float) -> int:
 
 def parse_event(item: str, aliases: dict[str, str] | None = None) -> ParsedEvent:
     aliases = {**DEFAULT_ALIASES, **(aliases or {})}
-    m = re.match(r"^(.*?)\s*[(（](.*?)[)）]\s*$", item)
-    name, qual = (m.group(1).strip(), m.group(2).strip()) if m else (item.strip(), None)
+    item = item.strip()
+    if item.lower() in ("1st", "2nd", "1st希望", "2nd希望"):  # 当番の希望指定
+        ev = ParsedEvent(name=item, qualifier=None, label=item)
+        ev.request = item.lower()[:3]
+        ev.note_only = True
+        return ev
+    # "PM:小児救急講義" / "PM小児救急講義" のような接頭辞
+    pre = re.match(r"^(AM|PM|午前|午後)[:：]?\s*(?=[^\x00-\x7F])(.+)$", item, re.I)
+    if pre:
+        name, qual = pre.group(2).strip(), pre.group(1).upper()
+        name = re.sub(r"\s*[(（]\s*(AM|PM|午前|午後)\s*[)）]\s*$", "", name, flags=re.I)
+    else:
+        m = re.match(r"^(.*?)\s*[(（](.*?)[)）]\s*$", item)
+        name, qual = (m.group(1).strip(), m.group(2).strip()) if m else (item, None)
     ev = ParsedEvent(name=name, qualifier=qual, label=aliases.get(name, name))
 
     if name.endswith(PREV_DAY_SUFFIX):
@@ -187,7 +200,7 @@ def events_to_slots(text: str, aliases: dict[str, str] | None = None) -> tuple[l
             notes.append(f"{ev.name} (夜は当番不可)")
             continue
         if ev.note_only:
-            notes.append(item)
+            notes.append(item if not ev.request else f"{ev.request} 希望")
             continue
         placed = False
         for s in ev.slots:

@@ -12,6 +12,8 @@
 * 「休み」「私用」は 1st にはならないが 2nd には入る (11 月の運用に合わせる)。無印なら夜も同じ扱い。
 * 心臓カテーテル・検査 (院内) は 1st / 2nd を妨げない。当番が付いたコマは当番だけを表示する (参考と同じ)。
 * 「1st不可」はその日 1st にしない。「○○前日」は夜の 1st を避ける (相手が居なければ入る)。
+  相手が「休み」のときは、休みの相手が夜の 1st に入る (12/6, 12/20, 1/3 の指示に合わせた)。
+* 予定表に "1st" (または "大曲厚生 (PM)/1st" のように併記) と書かれた日は、その人が空いているコマすべてで 1st。
 * 1st の回数は平等に。休日 (土日祝) のコマは 1.3 倍で数える。
 * 同じ日の中ではなるべく同じ人が 1st を続ける (日単位のブロック)。
 """
@@ -29,6 +31,7 @@ IN_HOUSE = {"心臓カテーテル", "検査"}  # 院内業務: 1st / 2nd を妨
 HOLIDAY_WEIGHT = 1.3
 POST_DUTY_PENALTY = 2.0  # 当直翌日に 1st を選ぶときのスコア加算
 CONTINUITY_BONUS = 0.5  # 前日と同じ人を主担当にするときのスコア加算 (= 交代を促す)
+BALANCE_TOLERANCE = 3.0  # 回数 (重み付き) の差がこれを超えたら、日内の連続より少ない人を優先する
 
 FREE, SOFT, BUSY, DUTY = "free", "soft", "busy", "duty"
 
@@ -38,6 +41,7 @@ class DayAvail:
     kind: list[str] = field(default_factory=lambda: [FREE, FREE, FREE])  # free / soft / busy / duty
     duty_label: list[str | None] = field(default_factory=lambda: [None, None, None])
     no_first: bool = False  # 1st不可
+    request: str | None = None  # "1st" / "2nd" の希望指定
     avoid_night: bool = False  # ○○前日
     notes: list[str] = field(default_factory=list)
 
@@ -63,7 +67,9 @@ def availability(plan: Plan, roster: Roster, callers: list[str], aliases: dict[s
                     av.notes.append(item)
                     continue
                 if ev.note_only:
-                    if "不可" in ev.name:
+                    if ev.request:
+                        av.request = ev.request
+                    elif "不可" in ev.name:
                         av.no_first = True
                     av.notes.append(item)
                     continue
@@ -130,6 +136,26 @@ def assign(
                     reason[(m, s)] = "翌日出張 (前日)"
                 else:
                     level[(m, s)] = 0
+        # 「○○前日」の人の夜は、相手が「休み」でも相手が 1st に入る (12 月の運用: 12/6, 12/20, 1/3)
+        for m in callers:
+            a = av[(day, m)]
+            if a.avoid_night and a.kind[2] == FREE:
+                for o in callers:
+                    if o != m and av[(day, o)].kind[2] == SOFT and not av[(day, o)].no_first:
+                        level[(o, 2)] = 1
+                        reason[(o, 2)] = "休みだが相手が翌日出張"
+                        level[(m, 2)] = 2
+        # 予定表で "1st" と指定された人は空いているコマすべてで 1st、"2nd" 指定なら 1st にしない
+        for m in callers:
+            a = av[(day, m)]
+            if a.request == "1st":
+                for s in range(3):
+                    if level[(m, s)] <= 1:
+                        level[(m, s)] = -1
+            elif a.request == "2nd":
+                for s in range(3):
+                    if level[(m, s)] <= 1:
+                        level[(m, s)] = 2
         # 当直 (夜) の人は昼も、日直 (昼) の人は夜も 1st を兼務 (相手が当直で強制されていなければ)
         for m in callers:
             a = av[(day, m)]
@@ -171,9 +197,10 @@ def assign(
                 chosen = [m for m in cands if level[(m, s)] == -1][0]
             else:
                 tier = [m for m in cands if level[(m, s)] == best]
-                if prev in tier:
-                    chosen = prev
-                elif primary in tier:
+                lightest = min(tier, key=lambda m: weighted[m])
+                if prev in tier and weighted[prev] - weighted[lightest] <= BALANCE_TOLERANCE:
+                    chosen = prev  # 同じ日は続けて担当 (ただし回数差が大きければ少ない人へ)
+                elif primary in tier and weighted[primary] - weighted[lightest] <= BALANCE_TOLERANCE:
                     chosen = primary
                 else:
                     chosen = min(tier, key=lambda m: weighted[m])
@@ -209,14 +236,31 @@ def assign(
     return roster, report
 
 
+def tally(roster: Roster, callers: list[str]) -> dict[str, dict[str, float]]:
+    """最終的な roster (手修正を含む) から 1st / 2nd のコマ数と重み付き回数を数える."""
+    out = {m: {"1st": 0, "1st_holiday": 0, "2nd": 0, "weighted": 0.0} for m in callers}
+    for day in range(1, roster.last_day + 1):
+        hol = roster.is_holiday(day)
+        for m in callers:
+            for spec in roster.slots(day, m):
+                if spec.role == "1st":
+                    out[m]["1st"] += 1
+                    out[m]["1st_holiday"] += int(hol)
+                    out[m]["weighted"] += HOLIDAY_WEIGHT if hol else 1.0
+                elif spec.role == "2nd":
+                    out[m]["2nd"] += 1
+    return out
+
+
 def format_report(roster: Roster, report: AssignReport, callers: list[str]) -> str:
     from .model import SLOT_NAMES
 
+    counts = tally(roster, callers)
     lines = [f"== {roster.year}-{roster.month:02d} 1st/2nd 割り当て =="]
     lines.append("メンバー | 1st コマ数 | うち休日 | 休日1.3倍の重み | 2nd コマ数")
     for m in callers:
-        c = report.counts[m]
-        lines.append(f"{m} | {c['1st']} | {c['1st_holiday']} | {report.weighted[m]:.1f} | {c['2nd']}")
+        c = counts[m]
+        lines.append(f"{m} | {c['1st']} | {c['1st_holiday']} | {c['weighted']:.1f} | {c['2nd']}")
     if report.blanks:
         lines.append("")
         lines.append(f"1st が空白のコマ ({len(report.blanks)}): " + ", ".join(f"{roster.day_label(d)} {SLOT_NAMES[s]}" for d, s in report.blanks))
