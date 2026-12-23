@@ -1,4 +1,4 @@
-"""autofill.js からブックマークレットと、スマホ用の手順ページ (page.html) を作る。  python pokeca/psa/build_page.py"""
+"""autofill.js と capture.js からブックマークレットと、手順ページ (page.html) を作る。  python pokeca/psa/build_page.py"""
 
 import html
 import re
@@ -6,10 +6,18 @@ import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).parent
-src = (HERE / "autofill.js").read_text(encoding="utf-8")
-code = "\n".join(line for line in src.splitlines() if not line.strip().startswith("//"))
-code = re.sub(r"\n\s+", "\n", code).strip()
-bookmarklet = "javascript:" + urllib.parse.quote(code, safe="()=>;:,.!?*'[]{}+-/&|<~")
+
+
+def to_bookmarklet(name: str) -> str:
+    """コメント行と行頭の空白を落として、javascript: の 1 行にする。"""
+    src = (HERE / name).read_text(encoding="utf-8")
+    code = "\n".join(line for line in src.splitlines() if not line.strip().startswith("//"))
+    code = re.sub(r"\n\s+", "\n", code).strip()
+    return "javascript:" + urllib.parse.quote(code, safe="()=>;:,.!?*'[]{}+-/&|<~")
+
+
+bookmarklet = to_bookmarklet("autofill.js")
+capture = to_bookmarklet("capture.js")
 
 PAGE = """<title>PSA入力アシスト</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -32,7 +40,7 @@ select{font:inherit;color:var(--fg);background:var(--code);border:1px solid var(
 label{font-size:.85rem;color:var(--mut);margin-bottom:-6px}
 textarea,.out{font-family:var(--mono);font-size:.9rem;background:var(--code);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;box-sizing:border-box}
 textarea{min-height:130px}.out{overflow-wrap:anywhere;min-height:2.6em}
-#bm{max-height:5.5em;overflow:auto;font-size:.7rem;color:var(--mut)}
+#bm,#cap{max-height:5.5em;overflow:auto;font-size:.7rem;color:var(--mut)}
 button{font:inherit;font-weight:700;background:var(--accent);color:var(--card);border:0;border-radius:8px;padding:12px 16px;cursor:pointer}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 .done{color:var(--ok);font-weight:700;min-height:1.5em}
@@ -73,6 +81,18 @@ M6a 012</textarea>
 <li>一覧と枚数を確認してから、自分で Proceed to Checkout に進む。</li></ol>
 <p class="note">候補が1件に絞れないカード(同じ番号で通常版とミラー版があるなど)は、間違いを避けるため選ばずに飛ばします。</p>
 <p class="note">実際のPSAの画面ではまだ試していません。うまく動かない場合は、表示されたメッセージか画面のスクリーンショットを送ってください。</p></section>
+<section><div class="step">注文一覧の取り込み</div><h2>PSAの注文とグレードをファイルに保存する</h2>
+<p>PSAの注文一覧の画面を読み取り、1つのファイル(<code>psa_orders_日付_時刻.json</code>)に保存します。読むだけで、注文・支払い・規約のボタンには触れません。外へは送りません。</p>
+<ol><li>下のボタンでコードをコピーし、上の「初回だけ」と同じやり方でブックマークに登録する。名前は <code>torikomi</code> にする。PCなら、ブックマークバーを右クリック →「ページを追加」で、URL の欄に貼り付ける。</li>
+<li>PSAにログインして、注文一覧(My Orders)を開く。</li>
+<li>登録したブックマークを押す(スマホはアドレスバーに <code>torikomi</code> と打って ☆ 付きの候補をタップ)。右下に小さなパネルが出る。</li>
+<li>「一覧の注文の詳細も読む」を押して待つ。1件ごとに2〜3秒あけて、最大40件まで読む。終わるとファイルが保存される。</li>
+<li>保存されたファイルを Claude に渡す(チャットに添付するか、ドライブに置く)。</li></ol>
+<button id="copyCap" type="button">取り込みのコードをコピー</button><div class="done" id="capDone" role="status"></div>
+<div class="out" id="cap">__CAPTURE__</div>
+<p class="note">注文が40件より多いときは、一覧の次のページを開いて、もう一度押してください。ファイルは何個あってもまとめて読めます。</p>
+<p class="note">詳細が読めていないとき(中身が空に近いとき)は、注文の詳細の画面を開いて「このページだけ保存」を押してください。</p>
+<p class="note">実際のPSAの画面ではまだ試していません。最初の1回は試しです。うまく動かない場合も、保存されたファイルをそのまま送ってください。</p></section>
 </main>
 <script>
 const $=(id)=>document.getElementById(id);
@@ -89,8 +109,11 @@ function normalize(){
 $("list").addEventListener("input",normalize);$("plan").addEventListener("change",normalize);normalize();
 $("copyBm").addEventListener("click",()=>copy($("bm").textContent,$("bm"),$("bmDone")));
 $("copyList").addEventListener("click",()=>copy($("line").textContent,$("line"),$("listDone")));
+$("copyCap").addEventListener("click",()=>copy($("cap").textContent,$("cap"),$("capDone")));
 </script>
 """
 (HERE / "bookmarklet.txt").write_text(bookmarklet + "\n", encoding="utf-8")
-(HERE / "page.html").write_text(PAGE.replace("__BOOKMARKLET__", html.escape(bookmarklet)), encoding="utf-8")
-print(len(bookmarklet), "文字のブックマークレットを作成")
+(HERE / "capture_bookmarklet.txt").write_text(capture + "\n", encoding="utf-8")
+(HERE / "page.html").write_text(
+    PAGE.replace("__BOOKMARKLET__", html.escape(bookmarklet)).replace("__CAPTURE__", html.escape(capture)), encoding="utf-8")
+print(len(bookmarklet), "文字（入力）と", len(capture), "文字（取り込み）のブックマークレットを作成")
