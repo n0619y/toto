@@ -14,6 +14,8 @@
   python -m pokeca photo report                      一覧（CSV・HTML）を書き直す
   python -m pokeca psa-watch --events events.jsonl --state state.json --out 出力フォルダ
                                                      PSA の納期の見張り（書式は pokeca/psa/README.md）
+  python -m pokeca psa-import psa_orders_*.json [--out 出力フォルダ]
+                                                     PSA の注文一覧の取り込み（capture.js の JSON）を表と PSA10 率に直す
 """
 
 from __future__ import annotations
@@ -121,6 +123,24 @@ def psa_watch(args, cfg: dict, parser) -> int:
     return 0
 
 
+def psa_import(args) -> int:
+    from .psa import orders
+
+    out = Path(args.out).expanduser().resolve()
+    if out == ROOT or ROOT in out.parents:
+        print("出力先はリポジトリの外にしてください（注文番号や cert 番号が入るため）。例: --out ~/psa-import")
+        return 1
+    try:
+        result = orders.parse(orders.load(args.json))
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 1
+    for path in orders.write(result, str(out)):
+        print(f"書き出し: {path}")
+    print(orders.summary(result))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="pokeca")
     p.add_argument("--db", default=str(ROOT / "data" / "pokeca.db"))
@@ -187,8 +207,13 @@ def main(argv=None) -> int:
     pw.add_argument("--official", action="append", default=[], metavar="プラン=日数",
                     help="公式の目安日数を手で渡す（例 --official Value=45）。何度でも指定できる")
     pw.add_argument("--no-save", action="store_true", help="state を書き換えない（試しに動かすとき）")
+    pi = sub.add_parser("psa-import")
+    pi.add_argument("json", nargs="+", help="capture.js が保存した psa_orders_*.json（何個でも）")
+    pi.add_argument("--out", default="~/psa-import", help="出力フォルダ（リポジトリの外に置く。既定は ~/psa-import）")
     args = p.parse_args(argv)
 
+    if args.cmd == "psa-import":
+        return psa_import(args)
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     if args.cmd == "photo":
         return photo(args, cfg)
