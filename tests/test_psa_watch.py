@@ -298,3 +298,109 @@ def test_command_does_not_open_the_database(tmp_path):
     assert main(["--db", str(db), "psa-watch", "--events", str(events), "--state", str(tmp_path / "s.json"),
                  "--out", str(tmp_path / "o"), "--today", "2030-06-01"]) == 0
     assert not db.exists()
+
+
+# --- 提出の記録（psa-record と psa-watch --records）。番号・金額は作り物 ---------------
+
+def test_record_command_writes_and_updates(tmp_path, capsys):
+    from pokeca.psa import records
+    f = tmp_path / "psa-watch" / "提出の記録.csv"
+    base = ["psa-record", "--file", str(f), "--submission", "R1"]
+    assert main(base + ["--date", "2030-05-01", "--plan", "Value", "--qty", "10", "--declared", "1500"]) == 0
+    assert main(["psa-record", "--file", str(f), "--submission", "R0", "--date", "2030/4/2", "--qty", "3"]) == 0
+    assert "記録: 提出 R1" in capsys.readouterr().out
+    rows = list(csv.DictReader(open(f, encoding="utf-8-sig")))
+    assert [r["提出番号"] for r in rows] == ["R0", "R1"]                    # 提出日の順
+    assert rows[1] == {"提出番号": "R1", "提出日": "2030-05-01", "プラン": "Value", "枚数": "10",
+                       "申告額(USD)": "1500", "メモ": ""}
+    # 同じ番号は書き換え。渡さなかった項目（提出日・プラン・申告額）は元のまま
+    assert main(base + ["--qty", "12", "--note", "2 枚足した"]) == 0
+    assert "書き換え: 提出 R1" in capsys.readouterr().out
+    r1 = {r["submission"]: r for r in records.load(f)}["R1"]
+    assert r1 == {"submission": "R1", "date": date(2030, 5, 1), "plan": "Value", "qty": 12,
+                  "declared_usd": 1500.0, "note": "2 枚足した"}
+    assert len(records.load(f)) == 2
+
+
+def test_record_command_rejects_bad_input_and_repo_path(tmp_path, capsys):
+    f = tmp_path / "r.csv"
+    assert main(["psa-record", "--file", str(ROOT / "data" / "r.csv"), "--submission", "R1"]) == 1
+    assert "リポジトリの外" in capsys.readouterr().out and not (ROOT / "data" / "r.csv").exists()
+    assert main(["psa-record", "--file", str(f), "--submission", "R1", "--date", "5月1日"]) == 1
+    assert main(["psa-record", "--file", str(f), "--submission", "R1", "--date", "2030-05-01", "--qty", "0"]) == 1
+    assert main(["psa-record", "--file", str(f), "--submission", " ", "--date", "2030-05-01"]) == 1
+    assert not f.exists()
+    assert main(["psa-record", "--file", str(f), "--submission", "R1", "--date", "2030-05-01", "--plan", "Valeu"]) == 0
+    assert "単価表に無い名前" in capsys.readouterr().out                    # 打ち間違いに気づけるように（記録はする）
+
+
+def test_records_file_errors_name_the_line(tmp_path):
+    from pokeca.psa import records
+    f = tmp_path / "r.csv"
+    assert records.load(f) == []
+    f.write_text("提出番号,提出日,プラン,枚数\nR1,2030-05-01,Value,10\n,,,\nR2,2030-05-02,Value,たくさん\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="3 行目|4 行目"):
+        records.load(f)
+    f.write_text("番号,日付\nR1,2030-05-01\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="列がありません"):
+        records.load(f)
+
+
+def test_records_are_merged_into_the_list():
+    from pokeca.psa import records
+    rec = lambda *a, **k: records._clean(*a, **k)
+    subs = build(flow("1001", "2030-01-10", 30, qty=10, unit=40.0) + [ev("2030-05-20", "received", "1002")])
+    rows = by(watch.apply_records(subs, [
+        rec("1001", "2030-01-03", "Priority", 9, 2000),          # メールでは 10 枚・単価は Value
+        rec("1002", "2030-05-12", "Value", 5, 800, "箱 A"),       # メールに枚数が無い → 記録の枚数を使う
+        rec("1003", "2030-05-25", "Value", 20),                  # メールが 1 通も無い
+    ]))
+    assert rows["1001"]["plan"] == "Value" and rows["1001"]["recorded_plan"] == "Priority"
+    assert any("プランが記録" in n for n in rows["1001"]["notes"]) and any("枚数が記録" in n for n in rows["1001"]["notes"])
+    assert rows["1001"]["qty"] == 10 and rows["1001"]["declared_usd"] == 2000
+    assert rows["1002"]["qty"] == 5 and rows["1002"]["submitted"] == date(2030, 5, 12)
+    assert rows["1002"]["notes"] == ["記録のメモ: 箱 A"]
+    assert rows["1003"]["state"] == "メール未着" and rows["1003"]["qty"] == 20 and rows["1003"]["events"] == []
+    out = {r["提出番号"]: r for r in watch.submission_rows(list(rows.values()))}
+    assert out["1003"]["プラン(記録)"] == "Value" and out["1003"]["提出日(記録)"] == "2030-05-25"
+    assert out["1002"]["申告額(USD・記録)"] == 800 and out["1003"]["申告額(USD・記録)"] == ""
+
+
+def test_record_without_any_mail_is_an_anomaly_after_the_limit():
+    from pokeca.psa import records
+    recs = [records._clean("N1", "2030-05-01", "Value", 10), records._clean("N2", "2030-05-20", "Value", 10),
+            records._clean("N3", "2030-05-01", "Value", 10)]
+    subs = watch.apply_records(build([ev("2030-05-09", "received", "N3")]), recs)
+    found = watch.anomalies(subs, [], {"n": 0}, TODAY, {**CFG, "no_mail_days": 21})
+    assert [(a["kind"], a["submission"], a["days"]) for a in found] == [("no_mail", "N1", 31)]
+    assert "メールが 1 通もありません" in found[0]["text"]
+    assert watch.anomalies(subs, [], {"n": 0}, TODAY, {**CFG, "no_mail_days": 40}) == []
+    # 記録だけの提出は、実績にも見込みにも入らない
+    assert watch.turnaround(subs)["total"] == 0
+    assert watch.forecast(subs, {"n": 3, "q1": 20, "median": 30, "q3": 40}, TODAY) [0]["submission"] == "N3"
+
+
+def test_watch_command_with_records(tmp_path, capsys):
+    events, rec = tmp_path / "events.jsonl", tmp_path / "提出の記録.csv"
+    events.write_text("\n".join(history() + [ev("2030-05-10", "received", "P")]) + "\n", encoding="utf-8")
+    assert main(["psa-record", "--file", str(rec), "--submission", "P", "--date", "2030-05-02", "--plan", "Value", "--qty", "8"]) == 0
+    assert main(["psa-record", "--file", str(rec), "--submission", "Q", "--date", "2030-05-03", "--plan", "Value", "--qty", "4"]) == 0
+    state, out = tmp_path / "state.json", tmp_path / "out"
+    args = ["psa-watch", "--events", str(events), "--state", str(state), "--out", str(out), "--records", str(rec)]
+    assert main(args + ["--today", "2030-06-01"]) == 0
+    text = capsys.readouterr().out
+    assert "【確認】提出 Q" in text and "提出 5 件" in text
+    read = lambda name: list(csv.DictReader(open(out / name, encoding="utf-8-sig")))
+    rows = {r["提出番号"]: r for r in read("提出一覧.csv")}
+    assert rows["Q"]["状態"] == "メール未着" and rows["Q"]["枚数"] == "4" and rows["P"]["プラン(記録)"] == "Value"
+    assert rows["P"]["枚数"] == "8" and rows["P"]["提出日(記録)"] == "2030-05-02"
+    assert [r["提出番号"] for r in read("異常.csv")] == ["Q"]
+    assert "Q" not in {r["提出番号"] for r in read("返却見込み.csv")}
+    # メールが届いたら、次の回に「解消した」と知らせる
+    events.write_text(events.read_text(encoding="utf-8") + ev("2030-06-02", "received", "Q") + "\n", encoding="utf-8")
+    assert main(args + ["--today", "2030-06-03"]) == 0
+    assert "解消した異常" in capsys.readouterr().out and read("異常.csv") == []
+    # 記録のファイルが壊れていたら、何も書き換えずに止まる
+    rec.write_text("提出番号\nQ\n", encoding="utf-8")
+    assert main(args + ["--today", "2030-06-04"]) == 1
+    assert json.loads(state.read_text(encoding="utf-8"))["updated"] == "2030-06-03"

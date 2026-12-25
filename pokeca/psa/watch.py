@@ -40,12 +40,14 @@ DEFAULTS = {
     "grade_overdue_days": None,          # None なら 直近 75%点 + grade_overdue_margin_days
     "grade_overdue_margin_days": 14,
     "ship_overdue_days": 14,
+    "no_mail_days": 21,                  # 提出の記録の提出日からこの日数、PSA のメールが 1 通も無ければ異常
     "plan_tolerance_usd": 1.0,
     "plans_usd": {},
     "official_days": {},
 }
 
 ANOMALY_LABELS = {
+    "no_mail": "提出の記録はあるのに PSA のメールが 1 通も無い",
     "grade_overdue": "受領から日数がたってもグレードの通知が無い",
     "ship_overdue": "グレード確定のあと発送/Vault の通知が無い",
     "payment_error": "支払いエラーのあと支払いの確認が無い",
@@ -177,6 +179,33 @@ def build_submissions(events: list[dict], cfg: dict | None = None) -> list[dict]
     return sorted(rows, key=lambda x: (x["received"] or date.max, x["submission"]))
 
 
+def apply_records(subs: list[dict], records: list[dict] | None) -> list[dict]:
+    """提出の記録（records.load の結果）を一覧に重ねる。
+
+    プランは記録を優先する（単価からの推定は残す）。メールが 1 通も無い提出は、状態「メール未着」の行として足す。
+    """
+    by_num = {r["submission"]: r for r in subs}
+    for rec in records or []:
+        r = by_num.get(rec["submission"])
+        if r is None:
+            r = by_num[rec["submission"]] = {
+                "submission": rec["submission"], "orders": [], "qty": rec["qty"], "received": None,
+                "received_substituted": False, "order_received": None, "research_id": None, "graded": None,
+                "billed": None, "amount_usd": None, "unit_usd": None, "plan": "", "shipped": None, "vault": None,
+                "state": "メール未着", "days": None, "tracking": None, "notes": [], "events": []}
+        elif rec["qty"] is not None and r["qty"] is not None and rec["qty"] != r["qty"]:
+            r["notes"].append(f"枚数が記録（{rec['qty']}）とメール（{r['qty']}）で違う")
+        elif r["qty"] is None:
+            r["qty"] = rec["qty"]
+        if rec["plan"] and r["plan"] not in ("", "不明") and r["plan"].lower() != rec["plan"].lower():
+            r["notes"].append(f"プランが記録（{rec['plan']}）と単価からの推定（{r['plan']}）で違う")
+        r.update(submitted=rec["date"], recorded_plan=rec["plan"], recorded_qty=rec["qty"],
+                 declared_usd=rec["declared_usd"])
+        if rec["note"]:
+            r["notes"].append(f"記録のメモ: {rec['note']}")
+    return sorted(by_num.values(), key=lambda x: (x["received"] or x.get("submitted") or date.max, x["submission"]))
+
+
 # --- 実績の所要日数 ----------------------------------------------------------
 
 def percentile(values: list[float], p: float) -> float:
@@ -248,6 +277,12 @@ def anomalies(subs: list[dict], events: list[dict], recent: dict, today: date, c
         limit = recent["q3"] + s["grade_overdue_margin_days"]
     for r in subs:
         num, evs = r["submission"], r["events"]
+        if not evs and r.get("submitted"):
+            n = (today - r["submitted"]).days
+            if n >= s["no_mail_days"]:
+                add("no_mail", num, num, r["submitted"],
+                    f"提出 {num}: 提出の記録（{r['submitted']}）から {n} 日たっても PSA のメールが 1 通もありません。"
+                    "メールの取りこぼしか、荷物が届いていないかを確認を。")
         if limit is not None and r["received"] and not (r["graded"] or r["shipped"] or r["vault"]):
             n = (today - r["received"]).days
             if n > limit:
@@ -367,7 +402,9 @@ def submission_rows(subs: list[dict]) -> list[dict]:
         "受領日": _d(r["received"]), "受領日は代用": "代用" if r["received_substituted"] else "",
         "注文受付日": _d(r["order_received"]), "グレード確定日": _d(r["graded"]),
         "請求日": _d(r["billed"]), "請求額(USD)": _d(r["amount_usd"]), "1枚あたり(USD)": _d(r["unit_usd"]),
-        "プラン(単価からの推定)": r["plan"], "返送日": _d(r["shipped"]), "Vault入り日": _d(r["vault"]),
+        "プラン(単価からの推定)": r["plan"], "プラン(記録)": r.get("recorded_plan", ""),
+        "提出日(記録)": _d(r.get("submitted")), "枚数(記録)": _d(r.get("recorded_qty")),
+        "申告額(USD・記録)": _d(r.get("declared_usd")), "返送日": _d(r["shipped"]), "Vault入り日": _d(r["vault"]),
         "状態": r["state"], "受領→返送の日数": _d(r["days"]), "追跡番号": _d(r["tracking"]),
         "備考": "; ".join(r["notes"]),
     } for r in subs]
@@ -415,7 +452,7 @@ def _write(path: Path, rows: list[dict], header: list[str]) -> None:
 
 
 def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg: dict | None = None,
-        official: dict | None = None, save: bool = True) -> dict:
+        official: dict | None = None, save: bool = True, records_path: str | None = None) -> dict:
     """ファイルを読み、4 つの出力と state を書く。戻り値は計算結果（テストと確認用）。"""
     s = settings(cfg)
     lines: list[str] = []
@@ -423,6 +460,9 @@ def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg:
         lines += Path(p).read_text(encoding="utf-8-sig").splitlines()
     events = parse_events(lines, s["timezone"])
     subs = build_submissions(events, s)
+    if records_path:
+        from . import records
+        subs = apply_records(subs, records.load(records_path))
     t = turnaround(subs, s["recent_n"])
     fc = forecast(subs, t["recent"], today, s["min_samples"])
     anoms = anomalies(subs, events, t["recent"], today, s)

@@ -14,6 +14,8 @@
   python -m pokeca photo report                      一覧（CSV・HTML）を書き直す
   python -m pokeca psa-watch --events events.jsonl --state state.json --out 出力フォルダ
                                                      PSA の納期の見張り（書式は pokeca/psa/README.md）
+  python -m pokeca psa-record --submission 番号 --date 日付 --plan Value --qty 10 [--declared 申告額] [--file 記録のCSV]
+                                                     PSA への提出の記録（プラン・枚数・申告額）を 1 件書く
   python -m pokeca psa-import psa_orders_*.json [--out 出力フォルダ]
                                                      PSA の注文一覧の取り込み（capture.js の JSON）を表と PSA10 率に直す
 """
@@ -113,7 +115,8 @@ def psa_watch(args, cfg: dict, parser) -> int:
             parser.error(f"--official は プラン=日数 の形で指定してください: {item}")
     today = date.fromisoformat(args.today) if args.today else datetime.now(ZoneInfo("Asia/Tokyo")).date()
     try:
-        res = watch.run(args.events, args.state, args.out, today, wcfg, official, save=not args.no_save)
+        res = watch.run(args.events, args.state, args.out, today, wcfg, official, save=not args.no_save,
+                        records_path=args.records)
     except (OSError, ValueError) as exc:
         print(exc)
         return 1
@@ -123,11 +126,38 @@ def psa_watch(args, cfg: dict, parser) -> int:
     return 0
 
 
+def in_repo(path) -> bool:
+    out = Path(path).expanduser().resolve()
+    return out == ROOT or ROOT in out.parents
+
+
+def psa_record(args, cfg: dict) -> int:
+    from .psa import records
+
+    if in_repo(args.file):
+        print(f"記録の置き場所はリポジトリの外にしてください（提出番号や申告額が入るため）。例: --file {records.DEFAULT_PATH}")
+        return 1
+    today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    try:
+        rec, updated = records.add(args.file, args.submission, args.date, args.plan, args.qty, args.declared,
+                                   args.note, default_day=today)
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 1
+    plans = (cfg.get("psa_watch") or {}).get("plans_usd") or {}
+    if rec["plan"] and plans and rec["plan"].lower() not in {p.lower() for p in plans}:
+        print(f"注意: プラン {rec['plan']} は設定の単価表に無い名前です（あるのは {', '.join(plans)}）。そのまま記録しました。")
+    show = lambda v: "未記入" if v in (None, "") else v
+    print(f"{'書き換え' if updated else '記録'}: 提出 {rec['submission']} / 提出日 {rec['date']} / プラン {show(rec['plan'])} / "
+          f"枚数 {show(rec['qty'])} / 申告額(USD) {show(rec['declared_usd'])} → {Path(args.file).expanduser()}")
+    return 0
+
+
 def psa_import(args) -> int:
     from .psa import orders
 
     out = Path(args.out).expanduser().resolve()
-    if out == ROOT or ROOT in out.parents:
+    if in_repo(out):
         print("出力先はリポジトリの外にしてください（注文番号や cert 番号が入るため）。例: --out ~/psa-import")
         return 1
     try:
@@ -206,7 +236,16 @@ def main(argv=None) -> int:
     pw.add_argument("--threshold", type=float, help="延び・縮みを知らせる日数（既定は設定の threshold_days = 7）")
     pw.add_argument("--official", action="append", default=[], metavar="プラン=日数",
                     help="公式の目安日数を手で渡す（例 --official Value=45）。何度でも指定できる")
+    pw.add_argument("--records", help="提出の記録の CSV（psa-record で書いたもの。リポジトリの外に置く）")
     pw.add_argument("--no-save", action="store_true", help="state を書き換えない（試しに動かすとき）")
+    prc = sub.add_parser("psa-record")
+    prc.add_argument("--file", default="~/psa-watch/提出の記録.csv", help="記録の CSV（リポジトリの外に置く）")
+    prc.add_argument("--submission", required=True, help="提出番号（Submission #）")
+    prc.add_argument("--date", help="提出した日（2030-01-05）。省略時は日本時間の今日")
+    prc.add_argument("--plan", help="鑑定プランの名前（Value など）")
+    prc.add_argument("--qty", type=int, help="枚数")
+    prc.add_argument("--declared", type=float, help="申告額の合計（ドル）")
+    prc.add_argument("--note", help="メモ")
     pi = sub.add_parser("psa-import")
     pi.add_argument("json", nargs="+", help="capture.js が保存した psa_orders_*.json（何個でも）")
     pi.add_argument("--out", default="~/psa-import", help="出力フォルダ（リポジトリの外に置く。既定は ~/psa-import）")
@@ -219,6 +258,8 @@ def main(argv=None) -> int:
         return photo(args, cfg)
     if args.cmd == "psa-watch":
         return psa_watch(args, cfg, p)
+    if args.cmd == "psa-record":
+        return psa_record(args, cfg)
     db = DB(args.db)
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
 
