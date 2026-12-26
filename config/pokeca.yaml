@@ -53,6 +53,14 @@ x_accounts:
 aliases: {}
 #  エクバリーリエ: {number: "397/SM-P", name: "リーリエ"}
 
+# --- 在庫・入荷予定リスト（python -m pokeca stock-lists） ----------------------
+stock_export:
+  usd_jpy:                     # 海外向けの為替（円/ドル）。空なら一番上の usd_jpy を使う
+  # 海外向けの上乗せ率。ドル建て = 買取の最高値 ×(1 + この率) ÷ 為替。
+  # ★仮の値。出どころ: 決めた根拠は無く、置いただけの数字。送料・手数料・利幅を見てオーナーが決める。
+  markup_rate: 0.10
+  round_usd: 1                 # ドル建ての価格を切り上げる単位（1 = 1 ドル単位）
+
 # --- PSA の納期の見張り（python -m pokeca psa-watch） --------------------------
 psa_watch:
   timezone: Asia/Tokyo         # メールの日時（UTC）を日付に直すときのタイムゾーン

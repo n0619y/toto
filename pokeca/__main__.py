@@ -8,6 +8,8 @@
   python -m pokeca stock set ID [--status ..] [--grade PSA10] [--cert ..] [--sold-to 店 --sold-price 円]
   python -m pokeca psa-export [--out 依頼.csv] [--mark 注文番号]   鑑定に出す在庫の一覧
   python -m pokeca sell-plan                         在庫ごとの最高値の買取店
+  python -m pokeca stock-lists [--stock 在庫管理.xlsx] [--out 出力フォルダ]
+                                                     在庫・入荷予定リスト（社内用・公開用・海外向け）を 1 回で出す
   python -m pokeca photo read 写真.jpg [写真2.jpg ..]  写真からカードを読み取って一覧にする（ANTHROPIC_API_KEY が必要）
   python -m pokeca photo match 写真.jpg [..]           1枚ずつ画像検索にかけて番号を補う（GOOGLE_VISION_API_KEY が必要）
   python -m pokeca photo sales                       読み取ったカードの PSA10 の成約を取得する（SCRYDEX_API_KEY が必要）
@@ -171,6 +173,39 @@ def psa_import(args) -> int:
     return 0
 
 
+def stock_lists(args, cfg: dict, db, day: str) -> int:
+    from . import stock_lists as sl
+
+    out = Path(args.out).expanduser().resolve()
+    if in_repo(out):
+        print("出力先はリポジトリの外にしてください（在庫と買取価格が入るため）。例: --out ~/pokeca-lists")
+        return 1
+    scfg = cfg.get("stock_export") or {}
+    fx = args.usd_jpy or scfg.get("usd_jpy") or cfg.get("usd_jpy")
+    markup = args.markup if args.markup is not None else scfg.get("markup_rate")
+    if not fx or markup is None:
+        print("為替（usd_jpy）と上乗せ率（stock_export.markup_rate）を config/pokeca.yaml に入れてください")
+        return 1
+    try:
+        items = sl.read_stock(args.stock) if args.stock else sl.from_db(db.stock())
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 1
+    if not items:
+        print("在庫の一覧に行がありません")
+        return 1
+    best = best_offers(db.latest_prices())
+    if not best:
+        print("注意: 取得済みの買取価格がありません（先に prices fetch か prices import）。価格は空欄で出します。")
+    result = sl.build(items, best, float(fx), float(markup), scfg.get("round_usd") or 1)
+    for path in sl.write(result, out, day.replace("-", "")):
+        print(f"書き出し: {path}")
+    c = result["counts"]
+    print(f"{c['rows']} 行（価格あり {c['priced']}、未照合 {c['unmatched']}、売却済などで除いた行 {c['skipped']}）。"
+          f"為替 {float(fx):g} 円/ドル、上乗せ {float(markup):.0%}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="pokeca")
     p.add_argument("--db", default=str(ROOT / "data" / "pokeca.db"))
@@ -212,6 +247,12 @@ def main(argv=None) -> int:
     ex.add_argument("--mark", metavar="注文番号", help="書き出した在庫を「鑑定中」にし、費用を按分して記録する")
 
     sub.add_parser("sell-plan")
+
+    sls = sub.add_parser("stock-lists")
+    sls.add_argument("--stock", help="在庫の一覧（在庫管理の Excel か、同じ見出しの CSV）。省略時は stock で登録した在庫")
+    sls.add_argument("--out", default="~/pokeca-lists", help="出力フォルダ（リポジトリの外に置く。既定は ~/pokeca-lists）")
+    sls.add_argument("--usd-jpy", type=float, help="為替（円/ドル）。省略時は設定の値")
+    sls.add_argument("--markup", type=float, help="海外向けの上乗せ率（0.1 = 10%%）。省略時は設定の値")
 
     ph = sub.add_parser("photo")
     ph.add_argument("--dir", default=str(ROOT / "data" / "pokeca_photo"), help="読み取り結果と一覧を置くフォルダ")
@@ -323,6 +364,8 @@ def main(argv=None) -> int:
             for s in items:
                 db.update_stock(s["id"], status="鑑定中", psa_order=args.mark, extra_cost=s["extra_cost"] + cost)
             print(f"{len(items)}件を鑑定中（注文 {args.mark}）にしました")
+    elif args.cmd == "stock-lists":
+        return stock_lists(args, cfg, db, today)
     elif args.cmd == "sell-plan":
         best = best_offers(db.latest_prices())
         items = [s for s in db.stock() if s["status"] in ("在庫", "返却済")]
