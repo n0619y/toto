@@ -20,6 +20,8 @@
                                                      PSA への提出の記録（プラン・枚数・申告額）を 1 件書く
   python -m pokeca psa-import psa_orders_*.json [--out 出力フォルダ]
                                                      PSA の注文一覧の取り込み（capture.js の JSON）を表と PSA10 率に直す
+  python -m pokeca shiire-lookup --ledger 仕入れ行.csv --items 品目.txt [--pick high|newest] [--out 出力フォルダ]
+                                                     帳簿の仕入れ行から、品名で仕入れ単価を拾って Excel に出す
 """
 
 from __future__ import annotations
@@ -206,6 +208,35 @@ def stock_lists(args, cfg: dict, db, day: str) -> int:
     return 0
 
 
+def shiire_lookup(args, cfg: dict) -> int:
+    from . import shiire_lookup as sh
+
+    out = Path(args.out).expanduser().resolve()
+    if in_repo(out):
+        print("出力先はリポジトリの外にしてください（仕入れ値と購入場所が入るため）。例: --out ~/pokeca-lists")
+        return 1
+    scfg = cfg.get("shiire_lookup") or {}
+    columns = {k: v for k, v in {"date": args.col_date, "name": args.col_name, "amount": args.col_amount,
+                                 "place": args.col_place, "zaiko": args.col_zaiko, "qty": args.col_qty}.items() if v}
+    try:
+        ledger = sh.read_ledger(args.ledger, columns, amount_is_total=args.amount_total)
+        items = sh.read_items(args.items)
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 1
+    if not items:
+        print("探したい品目の一覧に行がありません")
+        return 1
+    result = sh.lookup(ledger, items, pick=args.pick,
+                       sold_words=args.sold_word or scfg.get("sold_words"),
+                       submitted_words=args.submitted_word or scfg.get("submitted_words"))
+    print(f"書き出し: {sh.write(result, out, args.pick)}")
+    c = result["counts"]
+    print(f"{c['rows']} 行（一致 {c['exact']}、おそらく {c['maybe']}、不明 {c['unknown']}、要確認 {c['check']}）。"
+          f"帳簿 {c['ledger']} 行のうち、売却済みで除いた行 {c['sold']}、金額が空で除いた行 {c['no_amount']}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="pokeca")
     p.add_argument("--db", default=str(ROOT / "data" / "pokeca.db"))
@@ -290,6 +321,18 @@ def main(argv=None) -> int:
     pi = sub.add_parser("psa-import")
     pi.add_argument("json", nargs="+", help="capture.js が保存した psa_orders_*.json（何個でも）")
     pi.add_argument("--out", default="~/psa-import", help="出力フォルダ（リポジトリの外に置く。既定は ~/psa-import）")
+    shl = sub.add_parser("shiire-lookup")
+    shl.add_argument("--ledger", required=True, help="仕入れ行の CSV（リポジトリの外に置く）。列: date,name,amount,place,zaiko")
+    shl.add_argument("--items", required=True, help="探したい品目の一覧（CSV: 品名,枚数 / テキスト: 1 行 1 品目、行末の ×2 は枚数）")
+    shl.add_argument("--pick", choices=("high", "newest"), default="high",
+                     help="high = 候補が複数なら高いほう（既定）。newest = 新しい仕入れから 1 枚ずつ当てる")
+    shl.add_argument("--out", default="~/pokeca-lists", help="出力フォルダ（リポジトリの外に置く。既定は ~/pokeca-lists）")
+    for key, label in (("date", "仕入日"), ("name", "品名"), ("amount", "金額"), ("place", "購入場所"),
+                       ("zaiko", "売却・提出のメモ欄"), ("qty", "行の数量（無ければ 1）")):
+        shl.add_argument(f"--col-{key}", metavar="列名", help=f"{label}の列名（既定 {key}）")
+    shl.add_argument("--amount-total", action="store_true", help="数量の列があるとき、金額を行の合計として数量で割る（既定は単価として読む）")
+    shl.add_argument("--sold-word", action="append", metavar="語", help="売却済みと見なすメモの語（何度でも。指定すると既定の語を置き換える）")
+    shl.add_argument("--submitted-word", action="append", metavar="語", help="提出済みの印を付けるメモの語（何度でも。指定すると既定の語を置き換える）")
     args = p.parse_args(argv)
 
     if args.cmd == "psa-import":
@@ -301,6 +344,8 @@ def main(argv=None) -> int:
         return psa_watch(args, cfg, p)
     if args.cmd == "psa-record":
         return psa_record(args, cfg)
+    if args.cmd == "shiire-lookup":
+        return shiire_lookup(args, cfg)
     db = DB(args.db)
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
 
