@@ -450,6 +450,28 @@ python -m pokeca sell-plan                      # 在庫ごとの最高値の買
 期待売値は「グレード確率 × そのグレードの最高買取」の合計、費用は鑑定料・往復送料・輸入時の税・諸経費です。
 `pokeca/sample/prices.csv` は動作確認用の架空データです。
 
+## 帳簿から仕入れ単価を拾う（`python -m pokeca shiire-lookup`）
+
+帳簿の仕入れ行（CSV）から、品名で仕入れ単価を探して Excel に出す。帳簿と結果はリポジトリの外に置く。
+
+```bash
+python -m pokeca shiire-lookup --ledger 仕入れ行.csv --items 品目.txt                 # 候補が複数なら高いほう
+python -m pokeca shiire-lookup --ledger 仕入れ行.csv --items 品目.txt --pick newest   # 新しい仕入れから 1 枚ずつ
+python -m pokeca shiire-lookup --ledger pokeca/sample/shiire.csv --items pokeca/sample/shiire_items.txt   # 作り物で試す
+```
+
+- 仕入れ行の列は `date,name,amount,place,zaiko`（`zaiko` は売却・提出のメモ欄）。列名が違うときは `--col-name 品名` のように渡す。
+  数量の列（`qty`）があれば行の数量として読む。金額が行の合計なら `--amount-total` を付ける。
+- 品目の一覧は、CSV（「品名」「枚数」）か、1 行 1 品目のテキスト（行末の `×2` が枚数。タブより後ろは読まない）。
+- 出力は `~/pokeca-lists/仕入れ単価の照合.xlsx`（`--out` で変更。毎回同じ名前で上書き）。
+  列: 探した品名、枚目、仕入れ単価、仕入日、購入場所、確からしさ（一致 / おそらく / 不明）、帳簿の出どころ、候補の数、メモ。
+- 全角/半角、空白、中黒、ひらがな/カタカナ、`Lv.32`、`＆`、先頭の `★`、末尾の長音の違いは同じものとして扱う。
+  箱・パック・デッキ・セットは区別し、種別の違う行は候補にしない。
+- メモ欄に「売却」「売」「販売済」がある行は除く。「アメリカ」「提出」など鑑定に出しただけの行は残し、メモに印を付ける
+  （語の一覧は `config/pokeca.yaml` の `shiire_lookup`）。
+- 「おそらく」と「要確認」の行は色が付く。そのまま使わず、帳簿の元の行を見て確かめる。
+- Excel の帳簿そのものは読まない。帳簿から仕入れ行を CSV に書き出して渡す。本物の帳簿ではまだ通していない。
+
 ## 買取表を取得できる店（`python -m pokeca prices fetch`）
 
 公開されている買取表のページを読むだけで、ログインはしません。アクセスは 1.5 秒間隔、1店 100 ページまで

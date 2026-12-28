@@ -61,6 +61,13 @@ stock_export:
   markup_rate: 0.10
   round_usd: 1                 # ドル建ての価格を切り上げる単位（1 = 1 ドル単位）
 
+# --- 帳簿から仕入れ単価を拾う（python -m pokeca shiire-lookup） -----------------
+shiire_lookup:
+  # メモ欄にこの語がある仕入れ行は、売却済みとして候補から除く。
+  sold_words: ["売却", "売", "販売済"]
+  # 鑑定に出しただけの語。除かずに、出力へ「提出済みのメモあり」と印を付ける。
+  submitted_words: ["アメリカ", "レギュラー", "提出", "鑑定", "PSA"]
+
 # --- PSA の納期の見張り（python -m pokeca psa-watch） --------------------------
 psa_watch:
   timezone: Asia/Tokyo         # メールの日時（UTC）を日付に直すときのタイムゾーン
