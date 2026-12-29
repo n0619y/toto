@@ -266,7 +266,8 @@ for k in range(8):
     ne = f'{T("B")},"<>売却済",{T("E")},"<>"'
     ss.cell(r, 2, f'=IF(A{r}="","",COUNTIFS({T("D")},A{r},{ne}))')
     ss.cell(r, 3, f'=IF(A{r}="","",SUMIFS({T("H")},{T("D")},A{r},{ne})+SUMIFS({T("I")},{T("D")},A{r},{ne}))')
-    ss.cell(r, 4, f'=IF(A{r}="","",{fee_yen(f"{T('D')},A{r},{ne}")})'); ss.cell(r, 5, f'=IF(A{r}="","",C{r}+D{r})')
+    cond = T("D") + f",A{r}," + ne
+    ss.cell(r, 4, f'=IF(A{r}="","",{fee_yen(cond)})'); ss.cell(r, 5, f'=IF(A{r}="","",C{r}+D{r})')
 for r in list(range(5, 11)) + list(range(14, 22)):
     for i in range(1, 6):
         c = ss.cell(r, i); c.font = Font(name=F, size=10, bold=(r == 9)); c.border = box; c.number_format = "#,##0"
