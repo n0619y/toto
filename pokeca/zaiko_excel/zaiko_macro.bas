@@ -9,8 +9,20 @@ Private Const SH_PSA As String = "PSA提出"
 Private Const SH_SET As String = "設定"
 Private Const ROW0 As Long = 3
 Private Const C_ID As Long = 1, C_STATE As Long = 2, C_NAME As Long = 5, C_COST As Long = 8
-Private Const C_SUB As Long = 11, C_GRADE As Long = 13
-Private Const C_SOLDON As Long = 15, C_CH As Long = 16, C_PRICE As Long = 17, C_FEE As Long = 18, C_SHIP As Long = 19
+' 列番号は「過去の鑑定費」(K 列)がある形のもの。K 列が無い古い形のファイルでは、LayoutOk が止める
+Private Const C_SUB As Long = 12, C_GRADE As Long = 14
+Private Const C_SOLDON As Long = 16, C_CH As Long = 17, C_PRICE As Long = 18, C_FEE As Long = 19, C_SHIP As Long = 20
+Private Const SET_LAST As Long = 45
+
+' 見出し(2 行目)が、このマクロの列番号と合っているかを確かめる。合っていなければ何も書き込まない
+Private Function LayoutOk(ws As Worksheet) As Boolean
+    If CStr(ws.Cells(2, C_NAME).Value) = "カード名" And CStr(ws.Cells(2, C_SUB).Value) = "提出ID" _
+        And CStr(ws.Cells(2, C_SOLDON).Value) = "売却日" And CStr(ws.Cells(2, C_PRICE).Value) = "販売金額" Then
+        LayoutOk = True
+    Else
+        MsgBox "「" & SH_LEDGER & "」の列の並びが、このマクロの想定と違います(提出ID が L 列、販売金額が R 列の形が対象)。何も変更していません。", vbExclamation
+    End If
+End Function
 
 ' 選ばれている行(見えている行だけ・カード名が入っている行だけ)を、上から順に集める
 Private Function PickedRows() As Collection
@@ -24,6 +36,7 @@ Private Function PickedRows() As Collection
     End If
     If TypeName(Selection) <> "Range" Then Exit Function
     Set ws = ActiveSheet
+    If Not LayoutOk(ws) Then Exit Function
     Dim zone As Range, part As Range
     Set zone = ws.Range(ws.Rows(ROW0), ws.Rows(ROW0 + 3999))
     For Each a In Selection.Areas
@@ -78,7 +91,7 @@ Private Function AskFromList(title As String, prompt As String, ByRef picked As 
     Set ws = ThisWorkbook.Worksheets(SH_SET)
     For c = 1 To 20
         If CStr(ws.Cells(5, c).Value) = title Then
-            For r = 6 To 25
+            For r = 6 To SET_LAST
                 If Len(Trim$(CStr(ws.Cells(r, c).Value))) > 0 Then items.Add CStr(ws.Cells(r, c).Value)
             Next r
             Exit For
