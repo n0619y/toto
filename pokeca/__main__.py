@@ -17,6 +17,7 @@
   python -m pokeca psa-watch --events events.jsonl --state state.json --out 出力フォルダ
                                                      PSA の納期の見張り（書式は pokeca/psa/README.md）
   python -m pokeca psa-record --submission 番号 --date 日付 --plan Value --qty 10 [--declared 申告額] [--file 記録のCSV]
+  python -m pokeca psa-record --submission 番号 --list "plan=Value; M3 061 x1; M3 045 x2"
                                                      PSA への提出の記録（プラン・枚数・申告額）を 1 件書く
   python -m pokeca psa-import psa_orders_*.json [--out 出力フォルダ]
                                                      PSA の注文一覧の取り込み（capture.js の JSON）を表と PSA10 率に直す
@@ -142,12 +143,32 @@ def psa_record(args, cfg: dict) -> int:
         print(f"記録の置き場所はリポジトリの外にしてください（提出番号や申告額が入るため）。例: --file {records.DEFAULT_PATH}")
         return 1
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    plan, qty, notes = args.plan, args.qty, []
     try:
-        rec, updated = records.add(args.file, args.submission, args.date, args.plan, args.qty, args.declared,
+        if args.list is not None and args.list_file:
+            raise ValueError("--list と --list-file は、どちらか片方にしてください")
+        text = args.list
+        if args.list_file:
+            text = Path(args.list_file).expanduser().read_text(encoding="utf-8-sig")
+        if text is not None:
+            # 入力補助のリストからプランと枚数を拾う。手で渡した --plan / --qty があれば、そちらを採る。
+            parsed = records.parse_list(text)
+            print(f"入力リスト: {parsed['kinds']} 種類・合計 {parsed['qty']} 枚 / プラン {parsed['plan'] or '書かれていない'}")
+            if qty is None:
+                qty = parsed["qty"]
+            elif qty != parsed["qty"]:
+                notes.append(f"枚数は --qty の {qty} を記録しました（入力リストの合計は {parsed['qty']}）")
+            if plan is None:
+                plan = parsed["plan"] or None
+            elif parsed["plan"] and plan.strip().lower() != parsed["plan"].lower():
+                notes.append(f"プランは --plan の {plan} を記録しました（入力リストは {parsed['plan']}）")
+        rec, updated = records.add(args.file, args.submission, args.date, plan, qty, args.declared,
                                    args.note, default_day=today)
     except (OSError, ValueError) as exc:
         print(exc)
         return 1
+    for n in notes:
+        print(f"注意: {n}。")
     plans = (cfg.get("psa_watch") or {}).get("plans_usd") or {}
     if rec["plan"] and plans and rec["plan"].lower() not in {p.lower() for p in plans}:
         print(f"注意: プラン {rec['plan']} は設定の単価表に無い名前です（あるのは {', '.join(plans)}）。そのまま記録しました。")
@@ -318,6 +339,8 @@ def main(argv=None) -> int:
     prc.add_argument("--qty", type=int, help="枚数")
     prc.add_argument("--declared", type=float, help="申告額の合計（ドル）")
     prc.add_argument("--note", help="メモ")
+    prc.add_argument("--list", help="入力補助のリスト（plan=Priority; M3 061 x1; ...）。プランと枚数をここから拾う")
+    prc.add_argument("--list-file", help="入力補助のリストを書いたテキストファイル（リポジトリの外に置く）")
     pi = sub.add_parser("psa-import")
     pi.add_argument("json", nargs="+", help="capture.js が保存した psa_orders_*.json（何個でも）")
     pi.add_argument("--out", default="~/psa-import", help="出力フォルダ（リポジトリの外に置く。既定は ~/psa-import）")
