@@ -8,11 +8,43 @@
 from __future__ import annotations
 
 import csv
+import re
 from datetime import date
 from pathlib import Path
 
 COLUMNS = ("提出番号", "提出日", "プラン", "枚数", "申告額(USD)", "メモ")
 DEFAULT_PATH = "~/psa-watch/提出の記録.csv"
+
+
+_PLAN_RE = re.compile(r"^plan\s*=\s*(.+)$", re.I)
+_QTY_RE = re.compile(r"^(.*?)(?:\s*[x×]\s*(\d+))?$", re.I | re.S)
+
+
+def parse_list(text: str) -> dict:
+    """入力補助のリスト（「plan=Priority; M3 061 x1; M3 045 x2」）から、プランと枚数を読む。
+
+    読み方は autofill.js と同じ: ; か改行で区切る。plan= の行がプラン（2 つあれば後ろ）。
+    それ以外は 1 行 = 1 種類のカードで、末尾の「x枚数」（× も可）が枚数。省けば 1 枚。
+    戻り値は {"plan": 名前か "", "qty": 枚数の合計, "kinds": カードの種類の数, "items": [(検索語, 枚数), ...]}。
+    """
+    plan, items = "", []
+    for part in (s.strip() for s in re.split(r"[;\r\n]+", str(text or ""))):
+        if not part:
+            continue
+        pm = _PLAN_RE.match(part)
+        if pm:
+            plan = pm.group(1).strip()
+            continue
+        m = _QTY_RE.match(part)
+        query, qty = m.group(1).strip(), int(m.group(2) or 1)
+        if not query:
+            raise ValueError(f"入力リストに、カードの無い行があります: {part!r}")
+        if qty <= 0:
+            raise ValueError(f"入力リストの枚数は 1 以上にしてください: {part!r}")
+        items.append((query, qty))
+    if not items:
+        raise ValueError("入力リストにカードがありません（例: plan=Priority; M3 061 x1; M3 045 x2）")
+    return {"plan": plan, "qty": sum(q for _, q in items), "kinds": len(items), "items": items}
 
 
 def _day(text: str) -> date:

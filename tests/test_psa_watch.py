@@ -334,6 +334,64 @@ def test_record_command_rejects_bad_input_and_repo_path(tmp_path, capsys):
     assert "単価表に無い名前" in capsys.readouterr().out                    # 打ち間違いに気づけるように（記録はする）
 
 
+def test_parse_list_reads_plan_and_quantities_like_the_bookmarklet():
+    from pokeca.psa import records
+    got = records.parse_list("plan=Priority; M3 061 x1; M3 045 x2\nSV2a 201 ×3\r\n M1L 092 ;; sv9 100x 4 ")
+    assert got["plan"] == "Priority" and got["qty"] == 11 and got["kinds"] == 5
+    assert got["items"] == [("M3 061", 1), ("M3 045", 2), ("SV2a 201", 3), ("M1L 092", 1), ("sv9 100", 4)]
+    # plan= が無ければ空。2 つあれば後ろ（ブックマークレットと同じ）。大文字の X と PLAN も読む
+    assert records.parse_list("M3 061\nM3 045 X2") == {"plan": "", "qty": 3, "kinds": 2,
+                                                         "items": [("M3 061", 1), ("M3 045", 2)]}
+    assert records.parse_list("plan=Value; PLAN = Super Express ; M3 061")["plan"] == "Super Express"
+    for bad in ("", "plan=Value", " ; \n", "M3 061 x0", "x2", None):
+        with pytest.raises(ValueError):
+            records.parse_list(bad)
+    # ブックマークレットの読み方が変わったら、ここも合わせる（同じリストで違う枚数にならないように）
+    js = (ROOT / "pokeca" / "psa" / "autofill.js").read_text(encoding="utf-8")
+    assert "raw.split(/[;\\n]+/)" in js and "/^plan\\s*=\\s*(.+)$/i" in js
+    assert "/^(.*?)(?:\\s*[x×]\\s*(\\d+))?$/i" in js and "Number(m[2] || 1)" in js
+
+
+def test_record_command_takes_plan_and_qty_from_the_list(tmp_path, capsys):
+    from pokeca.psa import records
+    f = tmp_path / "提出の記録.csv"
+    base = ["psa-record", "--file", str(f), "--date", "2030-05-01"]
+    assert main(base + ["--submission", "L1", "--list", "plan=Value; M3 061 x1; M3 045 x2"]) == 0
+    out = capsys.readouterr().out
+    assert "入力リスト: 2 種類・合計 3 枚 / プラン Value" in out and "注意" not in out
+    # ファイルからも読める（BOM つきでも）。プランが書かれていなければ、プランは空のまま
+    lst = tmp_path / "list.txt"
+    lst.write_text("M3 061\nM3 045 x4\n", encoding="utf-8-sig")
+    assert main(base + ["--submission", "L2", "--list-file", str(lst), "--declared", "300"]) == 0
+    assert "プラン 書かれていない" in capsys.readouterr().out
+    # 手で渡した値が優先。食い違いは知らせる
+    assert main(base + ["--submission", "L3", "--list", "plan=Value; M3 061 x2", "--qty", "5", "--plan", "Priority"]) == 0
+    out = capsys.readouterr().out
+    assert "枚数は --qty の 5 を記録しました（入力リストの合計は 2）" in out
+    assert "プランは --plan の Priority を記録しました（入力リストは Value）" in out
+    got = {r["submission"]: (r["plan"], r["qty"], r["declared_usd"]) for r in records.load(f)}
+    assert got == {"L1": ("Value", 3, None), "L2": ("", 5, 300.0), "L3": ("Priority", 5, None)}
+    # 書き換え: リストにプランが無ければ、元のプランを消さない
+    assert main(["psa-record", "--file", str(f), "--submission", "L1", "--list", "M3 061 x7"]) == 0
+    l1 = {r["submission"]: r for r in records.load(f)}["L1"]
+    assert (l1["plan"], l1["qty"], l1["date"]) == ("Value", 7, date(2030, 5, 1))
+    # 単価表に無いプラン名は、リストから来たものでも注意を出す
+    assert main(base + ["--submission", "L4", "--list", "plan=Valeu; M3 061"]) == 0
+    assert "単価表に無い名前" in capsys.readouterr().out
+
+
+def test_record_command_rejects_bad_lists(tmp_path, capsys):
+    f = tmp_path / "r.csv"
+    base = ["psa-record", "--file", str(f), "--submission", "L1", "--date", "2030-05-01"]
+    assert main(base + ["--list", "plan=Value"]) == 1
+    assert "カードがありません" in capsys.readouterr().out
+    assert main(base + ["--list", "M3 061 x0"]) == 1
+    assert main(base + ["--list-file", str(tmp_path / "無い.txt")]) == 1
+    assert main(base + ["--list", "M3 061", "--list-file", str(tmp_path / "無い.txt")]) == 1
+    assert "どちらか片方" in capsys.readouterr().out
+    assert not f.exists()
+
+
 def test_records_file_errors_name_the_line(tmp_path):
     from pokeca.psa import records
     f = tmp_path / "r.csv"
