@@ -89,6 +89,8 @@ psa_watch:
     Priority: 79.99
     Express: 199
   plan_tolerance_usd: 1.0
+  # 返却から、売って入金されるまでの日数（資金の見込みの「入金」に足す）。★仮の値。0 = 返却見込みの日そのまま。オーナーが決める。
+  payout_days_after_return: 0
   # 公式の目安日数（プランごと）。公式ページをこの環境から開けないため、手で入れる。空なら比較しない。
   # コマンドの --official プラン=日数 でも渡せる（そちらが優先）。
   official_days: {}

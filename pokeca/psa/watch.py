@@ -42,6 +42,7 @@ DEFAULTS = {
     "ship_overdue_days": 14,
     "no_mail_days": 21,                  # 提出の記録の提出日からこの日数、PSA のメールが 1 通も無ければ異常
     "plan_tolerance_usd": 1.0,
+    "payout_days_after_return": 0,       # 返却から、売って入金されるまでの日数（資金の見込みに足す）
     "plans_usd": {},
     "official_days": {},
 }
@@ -263,6 +264,91 @@ def forecast(subs: list[dict], recent: dict, today: date, min_samples: int = 3) 
     return out
 
 
+# --- 資金の見込み（鑑定料の引き落としと、返却後の入金） ----------------------
+
+def billing_lag(subs: list[dict], recent_n: int = 10) -> dict:
+    """受領→請求（引き落とし）の日数の実績。到着メールで受領日が分かっていて、請求か領収のある提出だけ。"""
+    done = [r for r in subs if r["received"] and r["billed"] and not r["received_substituted"]
+            and r["billed"] >= r["received"]]
+    last = sorted(done, key=lambda r: (r["billed"], r["submission"]))[-recent_n:] if recent_n > 0 else []
+    v = [(r["billed"] - r["received"]).days for r in last]
+    out = {"n": len(v)}
+    if v:
+        out.update(q1=_num(percentile(v, .25)), median=_num(percentile(v, .5)), q3=_num(percentile(v, .75)))
+    return out
+
+
+def cash_forecast(subs: list[dict], fc: list[dict], lag: dict, today: date, cfg: dict | None = None) -> list[dict]:
+    """まだ返ってきていない提出ごとに、鑑定料の引き落としと、返却後の入金の見込みを出す。
+
+    鑑定料の額は、請求が来ていればその額。来ていなければ、提出の記録のプランの単価 × 枚数（送料や追加料金は入らない）。
+    引き落としの日は、受領日 + 受領→請求の実績（25%点・中央値・75%点）。請求済みで領収が無ければ、請求日。
+    入金の日は、返却見込み + payout_days_after_return。入金の額は分からないので出さない（申告額を参考に並べる）。
+    """
+    s = settings(cfg)
+    plans = {str(k).lower(): float(v) for k, v in (s["plans_usd"] or {}).items()}
+    fc_by = {f["submission"]: f for f in fc}
+    wait = int(s["payout_days_after_return"] or 0)
+    has_lag = lag.get("n", 0) >= s["min_samples"]
+    out = []
+    for r in subs:
+        if r["shipped"] or r["vault"]:
+            continue
+        notes = []
+        types = {e["type"] for e in r["events"]}
+        early = standard = late = None
+        if "receipt" in types:
+            status = "支払い済み"
+        elif "invoice" in types:
+            status, early = "請求済み・領収なし", r["billed"]
+            standard = late = early
+        else:
+            status = "これから"
+            if not r["received"]:
+                notes.append("受領日が分からないため、引き落としの日は出せない")
+            elif not has_lag:
+                notes.append("受領→請求の実績が足りないため、引き落としの日は出せない")
+            else:
+                early, standard, late = (_plus(r["received"], lag[k]) for k in ("q1", "median", "q3"))
+                if today > late:
+                    notes.append("引き落としの遅い見込みを過ぎた")
+        if any(e["type"] == "payment_error" for e in r["events"]) and status != "支払い済み":
+            notes.append("支払いエラーの通知あり")
+
+        plan = r.get("recorded_plan") or (r["plan"] if r["plan"] != "不明" else "")
+        if r["amount_usd"] is not None:
+            fee, source = r["amount_usd"], "請求額"
+        elif plan.lower() in plans and r["qty"]:
+            fee, source = round(plans[plan.lower()] * r["qty"], 2), "記録のプランの単価 × 枚数"
+        else:
+            fee, source = None, ""
+            notes.append("プランか枚数が分からないため、鑑定料は出せない" if not (plan and r["qty"])
+                         else f"プラン {plan} が単価表に無いため、鑑定料は出せない")
+        f = fc_by.get(r["submission"])
+        if not f:
+            notes.append("返却見込みが無いため、入金の日は出せない")
+        back = lambda k: f[k] + timedelta(days=wait) if f else None
+        out.append({"submission": r["submission"], "state": r["state"], "plan": plan, "qty": r["qty"],
+                    "fee_usd": fee, "fee_source": source, "fee_status": status,
+                    "charge_early": early, "charge_standard": standard, "charge_late": late,
+                    "return_standard": f["standard"] if f else None,
+                    "payout_early": back("early"), "payout_standard": back("standard"), "payout_late": back("late"),
+                    "declared_usd": r.get("declared_usd"), "notes": notes})
+    return out
+
+
+def cash_summary(cash: list[dict]) -> str:
+    """まだ払っていない鑑定料の見込みを 1 行にまとめる。"""
+    due = [c for c in cash if c["fee_status"] != "支払い済み"]
+    known = [c["fee_usd"] for c in due if c["fee_usd"] is not None]
+    text = f"これから引き落とされる鑑定料の見込み: {len(due)} 件"
+    if known:
+        text += f"、合計 {_num(round(sum(known), 2))} ドル"
+    if len(known) < len(due):
+        text += f"（うち {len(due) - len(known)} 件は額が出せない）"
+    return text
+
+
 # --- 異常 --------------------------------------------------------------------
 
 def anomalies(subs: list[dict], events: list[dict], recent: dict, today: date, cfg: dict | None = None) -> list[dict]:
@@ -433,6 +519,17 @@ def forecast_rows(fc: list[dict]) -> list[dict]:
     } for f in fc]
 
 
+def cash_rows(cash: list[dict]) -> list[dict]:
+    return [{
+        "提出番号": c["submission"], "状態": c["state"], "プラン": c["plan"], "枚数": _d(c["qty"]),
+        "鑑定料の見込み(USD)": _d(c["fee_usd"]), "鑑定料の出どころ": c["fee_source"], "鑑定料の支払い": c["fee_status"],
+        "引き落とし(早い)": _d(c["charge_early"]), "引き落とし(標準)": _d(c["charge_standard"]),
+        "引き落とし(遅い)": _d(c["charge_late"]), "返却見込み(標準)": _d(c["return_standard"]),
+        "入金(早い)": _d(c["payout_early"]), "入金(標準)": _d(c["payout_standard"]), "入金(遅い)": _d(c["payout_late"]),
+        "申告額(USD・記録・参考)": _d(c["declared_usd"]), "備考": "; ".join(c["notes"]),
+    } for c in cash]
+
+
 def anomaly_rows(anoms: list[dict]) -> list[dict]:
     return [{"種類": ANOMALY_LABELS[a["kind"]], "提出番号": _d(a["submission"]), "いつから": _d(a["since"]),
              "経過日数": a["days"], "内容": a["text"]} for a in anoms]
@@ -453,7 +550,7 @@ def _write(path: Path, rows: list[dict], header: list[str]) -> None:
 
 def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg: dict | None = None,
         official: dict | None = None, save: bool = True, records_path: str | None = None) -> dict:
-    """ファイルを読み、4 つの出力と state を書く。戻り値は計算結果（テストと確認用）。"""
+    """ファイルを読み、出力（CSV 5 つと知らせ）と state を書く。戻り値は計算結果（テストと確認用）。"""
     s = settings(cfg)
     lines: list[str] = []
     for p in event_paths:
@@ -466,6 +563,7 @@ def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg:
     t = turnaround(subs, s["recent_n"])
     fc = forecast(subs, t["recent"], today, s["min_samples"])
     anoms = anomalies(subs, events, t["recent"], today, s)
+    cash = cash_forecast(subs, fc, billing_lag(subs, s["recent_n"]), today, s)
     sp = Path(state_path)
     prev = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
     official = {**(s["official_days"] or {}), **(official or {})}
@@ -477,6 +575,7 @@ def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg:
     _write(out / "所要日数.csv", turnaround_rows(t, official), ["区分"])
     _write(out / "返却見込み.csv", forecast_rows(fc), ["提出番号"])
     _write(out / "異常.csv", anomaly_rows(anoms), ["種類"])
+    _write(out / "資金の見込み.csv", cash_rows(cash), ["提出番号"])
     text = notice_text(notices, today, len(anoms))
     (out / "知らせ.md").write_text(text, encoding="utf-8")
     if save:
@@ -485,5 +584,5 @@ def run(event_paths: list[str], state_path: str, out_dir: str, today: date, cfg:
                 f.write(text + "\n")
         sp.parent.mkdir(parents=True, exist_ok=True)
         sp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"submissions": subs, "turnaround": t, "forecast": fc, "anomalies": anoms,
+    return {"submissions": subs, "turnaround": t, "forecast": fc, "anomalies": anoms, "cash": cash,
             "notices": notices, "state": state, "text": text}
