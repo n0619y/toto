@@ -278,7 +278,8 @@ def test_command_writes_outputs_and_state(tmp_path, capsys):
     assert main(args + ["--no-save"]) == 0 and not state.exists()
     assert main(args + ["--official", "Value=45"]) == 0
     assert "初回" in capsys.readouterr().out
-    assert {p.name for p in out.iterdir()} == {"提出一覧.csv", "所要日数.csv", "返却見込み.csv", "異常.csv", "知らせ.md", "知らせ履歴.md"}
+    assert {p.name for p in out.iterdir()} == {"提出一覧.csv", "所要日数.csv", "返却見込み.csv", "異常.csv", "資金の見込み.csv",
+                                            "知らせ.md", "知らせ履歴.md"}
     read = lambda name: list(csv.DictReader(open(out / name, encoding="utf-8-sig")))
     assert len(read("提出一覧.csv")) == 4 and read("返却見込み.csv")[0]["見込み(標準・中央値)"] == "2030-06-09"
     assert read("所要日数.csv")[0] == {"区分": "受領月", "対象": "2030-01", "件数": "3", "中央値": "30", "最短": "20",
@@ -462,3 +463,79 @@ def test_watch_command_with_records(tmp_path, capsys):
     rec.write_text("提出番号\nQ\n", encoding="utf-8")
     assert main(args + ["--today", "2030-06-04"]) == 1
     assert json.loads(state.read_text(encoding="utf-8"))["updated"] == "2030-06-03"
+
+
+# --- 資金の見込み（鑑定料の引き落としと、返却後の入金）。番号・金額は作り物 -------------
+
+def test_billing_lag_uses_arrival_to_invoice_days():
+    subs = build(history() + [ev("2030-02-01", "order_received", "S", qty=1), ev("2030-02-20", "invoice", "S", amount_usd=40)])
+    lag = watch.billing_lag(subs)
+    assert lag == {"n": 3, "q1": 22, "median": 27, "q3": 32}          # 返送の 3 日前に請求（17・27・37 日）。代用の S は数えない
+    assert watch.billing_lag(subs, recent_n=0) == {"n": 0}
+
+
+def test_cash_forecast_fee_charge_and_payout():
+    from pokeca.psa import records
+    lines = history() + [
+        ev("2030-05-10", "received", "A"),                                         # 記録あり。これから請求
+        ev("2030-05-01", "received", "B"), ev("2030-05-03", "order_received", "B", qty=5),
+        ev("2030-05-28", "invoice", "B", amount_usd=230.5),                        # 請求済み・領収なし
+        ev("2030-05-02", "received", "C"), ev("2030-05-20", "invoice", "C", amount_usd=80),
+        ev("2030-05-21", "receipt", "C", amount_usd=80),                           # 支払い済み
+        ev("2030-03-01", "received", "D"),                                         # 記録なし。遅い見込みを過ぎた
+        ev("2030-05-05", "received", "V"), ev("2030-05-30", "vault", "V"),         # Vault は対象外
+    ]
+    subs = watch.apply_records(build(lines), [
+        records._clean("A", "2030-05-02", "value", 8, 1200),
+        records._clean("E", "2030-05-25", "Priority", 3),                          # メール未着
+        records._clean("F", "2030-05-26", "Walkthrough", 2),                       # 単価表に無いプラン
+    ])
+    recent = watch.turnaround(subs)["recent"]
+    fc = watch.forecast(subs, recent, TODAY)
+    cash = by(watch.cash_forecast(subs, fc, watch.billing_lag(subs), TODAY, {**CFG, "payout_days_after_return": 10}))
+    assert set(cash) == {"A", "B", "C", "D", "E", "F"}                             # 返送済みと Vault は出さない
+    a = cash["A"]
+    assert (a["fee_usd"], a["fee_source"], a["fee_status"]) == (320.0, "記録のプランの単価 × 枚数", "これから")
+    # 受領→請求の実績は H0〜H2・B・C（17・27・37・27・18 日）→ 25%点 18、中央値 27、75%点 27
+    assert (a["charge_early"], a["charge_standard"], a["charge_late"]) == (date(2030, 5, 28), date(2030, 6, 6), date(2030, 6, 6))
+    assert (a["payout_early"], a["payout_standard"], a["payout_late"]) == (date(2030, 6, 14), date(2030, 6, 19), date(2030, 6, 24))
+    assert a["return_standard"] == date(2030, 6, 9) and a["declared_usd"] == 1200 and a["notes"] == []
+    b = cash["B"]
+    assert (b["fee_usd"], b["fee_source"], b["fee_status"]) == (230.5, "請求額", "請求済み・領収なし")
+    assert b["charge_early"] == b["charge_late"] == date(2030, 5, 28)
+    assert cash["C"]["fee_status"] == "支払い済み" and cash["C"]["charge_standard"] is None
+    assert cash["C"]["payout_standard"] == date(2030, 6, 11)                       # 支払い済みでも、返却後の入金は出す
+    d = cash["D"]
+    assert d["fee_usd"] is None and any("鑑定料は出せない" in n for n in d["notes"])
+    assert any("遅い見込みを過ぎた" in n for n in d["notes"])
+    e = cash["E"]
+    assert e["fee_usd"] == 240.0 and e["charge_standard"] is None and e["payout_standard"] is None
+    assert any("受領日が分からない" in n for n in e["notes"]) and any("返却見込みが無い" in n for n in e["notes"])
+    assert cash["F"]["fee_usd"] is None and any("単価表に無い" in n for n in cash["F"]["notes"])
+    assert watch.cash_summary(list(cash.values())) == "これから引き落とされる鑑定料の見込み: 5 件、合計 790.5 ドル（うち 2 件は額が出せない）"
+    rows = {r["提出番号"]: r for r in watch.cash_rows(list(cash.values()))}
+    assert rows["A"]["引き落とし(標準)"] == "2030-06-06" and rows["A"]["入金(遅い)"] == "2030-06-24"
+    assert rows["E"]["引き落とし(標準)"] == "" and rows["E"]["鑑定料の見込み(USD)"] == 240.0
+
+
+def test_cash_forecast_without_history_gives_amounts_only():
+    subs = build([ev("2030-05-10", "received", "A"), ev("2030-05-12", "order_received", "A", qty=2),
+                  ev("2030-05-20", "payment_error", "A")])
+    cash = watch.cash_forecast(subs, [], watch.billing_lag(subs), TODAY, CFG)
+    assert len(cash) == 1 and cash[0]["charge_standard"] is None and cash[0]["payout_standard"] is None
+    assert any("実績が足りない" in n for n in cash[0]["notes"]) and "支払いエラーの通知あり" in cash[0]["notes"]
+    assert watch.cash_forecast([], [], {"n": 0}, TODAY, CFG) == []
+
+
+def test_watch_command_writes_the_cash_forecast(tmp_path, capsys):
+    events, rec = tmp_path / "events.jsonl", tmp_path / "提出の記録.csv"
+    events.write_text("\n".join(history() + [ev("2030-05-10", "received", "P")]) + "\n", encoding="utf-8")
+    assert main(["psa-record", "--file", str(rec), "--submission", "P", "--date", "2030-05-02", "--plan", "Value", "--qty", "8"]) == 0
+    out = tmp_path / "out"
+    assert main(["psa-watch", "--events", str(events), "--state", str(tmp_path / "s.json"), "--out", str(out),
+                 "--records", str(rec), "--today", "2030-06-01"]) == 0
+    assert "これから引き落とされる鑑定料の見込み: 1 件、合計" in capsys.readouterr().out
+    rows = list(csv.DictReader(open(out / "資金の見込み.csv", encoding="utf-8-sig")))
+    assert [r["提出番号"] for r in rows] == ["P"] and rows[0]["鑑定料の支払い"] == "これから"
+    assert rows[0]["引き落とし(標準)"] == "2030-06-06" and rows[0]["入金(標準)"] == "2030-06-09"
+    assert float(rows[0]["鑑定料の見込み(USD)"]) > 0 and rows[0]["鑑定料の出どころ"] == "記録のプランの単価 × 枚数"

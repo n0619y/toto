@@ -128,6 +128,8 @@ def psa_watch(args, cfg: dict, parser) -> int:
     print(res["text"], end="")
     print(f"提出 {len(res['submissions'])} 件、未返送の見込み {len(res['forecast'])} 件、"
           f"異常 {len(res['anomalies'])} 件。出力: {args.out}")
+    if res["cash"]:
+        print(watch.cash_summary(res["cash"]) + "。内訳は 資金の見込み.csv")
     return 0
 
 
