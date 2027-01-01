@@ -2,7 +2,9 @@
 
 - 社内用: 1 枚 1 行。買取の最高値と店、照合の結果つき。
 - 公開用: 同じカード・同じグレードをまとめて数量にする。価格は載せない。
-- 海外向け: 公開用と同じ並びに、ドル建ての価格（買取の最高値 ×(1 + 上乗せ率) ÷ 為替）を付ける。
+- 海外向け: 公開用と同じ並びに、ドル建ての価格を付ける。価格は「海外に売ったときの手残りが、
+  国内買取の最高値 ×(1 − 引く割合) になる額」。
+  提示価格(ドル) = (目標の手残り + 1 枚あたりの固定費) ÷ (1 − 率で引かれる費用) ÷ 為替（切り上げ）。
 
 価格が取れないカードは空欄のままにする（推測で埋めない）。照合できなかった行は「照合」の列で分かる。
 出力には実データが入るので、リポジトリの外に書く（呼び出し側で確かめる）。
@@ -43,7 +45,9 @@ NOT_FOUND = "未照合(買取表に無い)"
 NO_GRADE_PRICE = "価格なし(このグレードの買取が無い)"
 ODD_GRADE = "価格なし(グレードが PSA の数字でない)"
 
-INTERNAL_COLS = ["在庫番号", "区分", "カード名", "型番", "グレード", "認定番号", "買取の最高値", "最高値の店", "照合"]
+INTERNAL_COLS = ["在庫番号", "区分", "カード名", "型番", "グレード", "認定番号", "買取の最高値", "最高値の店", "照合",
+                 "海外向けの価格(USD)", "海外の手残り(円)", "最高値との差(円)"]
+LABEL_COL = INTERNAL_COLS.index("照合")
 PUBLIC_COLS = ["No", "区分", "カード名", "型番", "グレード", "数量"]
 OVERSEAS_COLS = ["No", "Status", "Card name", "Card No.", "Grade", "Qty", "Price (USD)"]
 
@@ -151,15 +155,44 @@ def _lookup(item: dict, best: dict, keys: set[str]) -> tuple[dict | None, str]:
     return None, NOT_FOUND
 
 
-def usd_price(jpy: float, usd_jpy: float, markup_rate: float, round_usd: float = 1) -> float:
-    """円の価格 → 海外向けのドル建て（上乗せして、round_usd の単位に切り上げ）。"""
+def check_rates(haircut_rate: float = 0, fee_rate: float = 0, fixed_cost_jpy: float = 0) -> None:
+    """設定値の範囲を確かめる。おかしければ ValueError。"""
+    if not 0 <= float(haircut_rate) < 1:
+        raise ValueError("国内最高値から引く割合（haircut_rate）は 0 以上 1 未満にしてください（5% なら 0.05）")
+    if not 0 <= float(fee_rate) < 1:
+        raise ValueError("率で引かれる費用（fee_rate）は 0 以上 1 未満にしてください（4% なら 0.04）")
+    if float(fixed_cost_jpy) < 0:
+        raise ValueError("1 枚あたりの固定費（fixed_cost_jpy）は 0 以上にしてください")
+
+
+def usd_price(best_jpy: float, usd_jpy: float, haircut_rate: float = 0, fee_rate: float = 0,
+              fixed_cost_jpy: float = 0, round_usd: float = 1) -> float:
+    """国内買取の最高値（円）→ 海外向けの提示価格（ドル）。
+
+    手残りが「最高値 ×(1 − haircut_rate)」になる額を、round_usd の単位に切り上げる
+    （切り上げなので、手残りが目標を下回ることはない）。
+    """
+    check_rates(haircut_rate, fee_rate, fixed_cost_jpy)
     unit = float(round_usd) or 1
-    v = math.ceil(round(jpy * (1 + float(markup_rate)) / float(usd_jpy) / unit, 6)) * unit
+    target = float(best_jpy) * (1 - float(haircut_rate))
+    raw = (target + float(fixed_cost_jpy)) / (1 - float(fee_rate)) / float(usd_jpy)
+    v = math.ceil(round(raw / unit, 6)) * unit
     return int(v) if v == int(v) else round(v, 2)
 
 
-def build(items: list[dict], best: dict, usd_jpy: float, markup_rate: float, round_usd: float = 1) -> dict:
+def net_jpy(usd: float, usd_jpy: float, fee_rate: float = 0, fixed_cost_jpy: float = 0) -> int:
+    """提示価格（ドル）で売れたときの手残り（円）。受け取る額から、率の費用と固定費を引く。"""
+    return round(float(usd) * float(usd_jpy) * (1 - float(fee_rate)) - float(fixed_cost_jpy))
+
+
+def build(items: list[dict], best: dict, usd_jpy: float, haircut_rate: float = 0, fee_rate: float = 0,
+          fixed_cost_jpy: float = 0, round_usd: float = 1) -> dict:
     """3 種の表（見出しと行）と件数を返す。売却済の行は載せない。"""
+    check_rates(haircut_rate, fee_rate, fixed_cost_jpy)
+
+    def quote(price):
+        return usd_price(price, usd_jpy, haircut_rate, fee_rate, fixed_cost_jpy, round_usd)
+
     keys = {k[0] for k in best}
     internal, groups = [], {}
     skipped = 0
@@ -172,6 +205,12 @@ def build(items: list[dict], best: dict, usd_jpy: float, markup_rate: float, rou
         price = round(offer["price"]) if offer else None
         internal.append([it["id"], kubun, it["name"], it["number"], it["grade"] or "未鑑定", it["cert"],
                          price if price is not None else "", offer["shop"] if offer else "", label])
+        if price is not None:                 # 海外向けの提示価格と、そのときの手残り・国内最高値との差
+            usd = quote(price)
+            net = net_jpy(usd, usd_jpy, fee_rate, fixed_cost_jpy)
+            internal[-1] += [usd, net, net - price]
+        else:
+            internal[-1] += ["", "", ""]
         gk = (kubun, it["name"], it["number"], it["grade"] or "未鑑定", price)
         groups[gk] = groups.get(gk, 0) + 1
     public, merged = [], {}
@@ -181,9 +220,9 @@ def build(items: list[dict], best: dict, usd_jpy: float, markup_rate: float, rou
         public.append([i, kubun, name, number, grade, n])
     overseas = []
     for i, ((kubun, name, number, grade, price), n) in enumerate(groups.items(), 1):
-        usd = usd_price(price, usd_jpy, markup_rate, round_usd) if price is not None else ""
+        usd = quote(price) if price is not None else ""
         overseas.append([i, EN_KUBUN[kubun], name, number, "Raw" if grade == "未鑑定" else grade, n, usd])
-    unmatched = sum(1 for r in internal if r[-1].startswith("未照合"))
+    unmatched = sum(1 for r in internal if r[LABEL_COL].startswith("未照合"))
     return {"internal": (INTERNAL_COLS, internal), "public": (PUBLIC_COLS, public),
             "overseas": (OVERSEAS_COLS, overseas),
             "counts": {"rows": len(internal), "priced": sum(1 for r in internal if r[6] != ""),
@@ -208,9 +247,9 @@ def _xlsx(path: Path, title: str, cols: list[str], rows: list[list], note: str =
     for i, col in enumerate(cols, 1):
         width = max([len(str(col))] + [len(str(r[i - 1])) for r in rows]) * 1.8 + 2
         ws.column_dimensions[get_column_letter(i)].width = min(max(width, 8), 50)
-        if col in ("買取の最高値", "Price (USD)"):
+        if col in ("買取の最高値", "Price (USD)", "海外向けの価格(USD)", "海外の手残り(円)", "最高値との差(円)"):
             for row in ws.iter_rows(min_row=2, min_col=i, max_col=i):
-                row[0].number_format = "#,##0" if col == "買取の最高値" else "#,##0.##"
+                row[0].number_format = "#,##0.##" if "USD" in col else "#,##0"
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
     if note:
@@ -232,7 +271,8 @@ def write(result: dict, out_dir: str | Path, day: str) -> list[Path]:
     paths = []
     p = out / f"在庫リスト_社内用_{day}.xlsx"
     _xlsx(p, "社内用", *result["internal"],
-          note="買取の最高値は取得済みの買取表から。空欄は価格が取れなかった行（「照合」の列に理由）。社外に出さない。")
+          note="買取の最高値は取得済みの買取表から。空欄は価格が取れなかった行（「照合」の列に理由）。"
+               "海外の手残り = 海外向けの価格 × 為替 ×(1 − 率の費用) − 固定費（費用は設定値で、仮の値を含む）。社外に出さない。")
     paths.append(p)
     for name, key, title in ((f"在庫リスト_公開用_{day}", "public", "在庫リスト"),
                              (f"StockList_USD_{day}", "overseas", "Stock list")):
