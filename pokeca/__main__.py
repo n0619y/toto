@@ -207,9 +207,21 @@ def stock_lists(args, cfg: dict, db, day: str) -> int:
         return 1
     scfg = cfg.get("stock_export") or {}
     fx = args.usd_jpy or scfg.get("usd_jpy") or cfg.get("usd_jpy")
-    markup = args.markup if args.markup is not None else scfg.get("markup_rate")
-    if not fx or markup is None:
-        print("為替（usd_jpy）と上乗せ率（stock_export.markup_rate）を config/pokeca.yaml に入れてください")
+    if not fx:
+        print("為替（usd_jpy）を config/pokeca.yaml に入れてください")
+        return 1
+    if args.markup is not None or scfg.get("markup_rate") is not None:
+        print("注意: 上乗せ率（--markup / stock_export.markup_rate）は使わなくなりました。値は無視します。"
+              "海外向けの価格は、手残りが国内買取の最高値に合う額で出します（stock_export の haircut_rate など）。")
+
+    def rate(arg, key):
+        return float(arg if arg is not None else (scfg.get(key) or 0))
+
+    haircut, fee, fixed = rate(args.haircut, "haircut_rate"), rate(args.fee_rate, "fee_rate"), rate(args.fixed_cost, "fixed_cost_jpy")
+    try:
+        sl.check_rates(haircut, fee, fixed)
+    except ValueError as exc:
+        print(exc)
         return 1
     try:
         items = sl.read_stock(args.stock) if args.stock else sl.from_db(db.stock())
@@ -222,12 +234,12 @@ def stock_lists(args, cfg: dict, db, day: str) -> int:
     best = best_offers(db.latest_prices())
     if not best:
         print("注意: 取得済みの買取価格がありません（先に prices fetch か prices import）。価格は空欄で出します。")
-    result = sl.build(items, best, float(fx), float(markup), scfg.get("round_usd") or 1)
+    result = sl.build(items, best, float(fx), haircut, fee, fixed, scfg.get("round_usd") or 1)
     for path in sl.write(result, out, day.replace("-", "")):
         print(f"書き出し: {path}")
     c = result["counts"]
     print(f"{c['rows']} 行（価格あり {c['priced']}、未照合 {c['unmatched']}、売却済などで除いた行 {c['skipped']}）。"
-          f"為替 {float(fx):g} 円/ドル、上乗せ {float(markup):.0%}")
+          f"為替 {float(fx):g} 円/ドル、国内最高値から引く割合 {haircut:.1%}、率の費用 {fee:.1%}、固定費 {fixed:g} 円/枚")
     return 0
 
 
@@ -306,7 +318,10 @@ def main(argv=None) -> int:
     sls.add_argument("--stock", help="在庫の一覧（在庫管理の Excel か、同じ見出しの CSV）。省略時は stock で登録した在庫")
     sls.add_argument("--out", default="~/pokeca-lists", help="出力フォルダ（リポジトリの外に置く。既定は ~/pokeca-lists）")
     sls.add_argument("--usd-jpy", type=float, help="為替（円/ドル）。省略時は設定の値")
-    sls.add_argument("--markup", type=float, help="海外向けの上乗せ率（0.1 = 10%%）。省略時は設定の値")
+    sls.add_argument("--haircut", type=float, help="海外の手残りを、国内買取の最高値からどれだけ引いた額にするか（0.05 = 5%%）。省略時は設定の値")
+    sls.add_argument("--fee-rate", type=float, help="受け取り時に率で引かれる費用（0.04 = 4%%）。省略時は設定の値")
+    sls.add_argument("--fixed-cost", type=float, help="売り手が負担する 1 枚あたりの固定費（円）。省略時は設定の値")
+    sls.add_argument("--markup", type=float, help="使わなくなった（古い上乗せ率）。指定しても無視する")
 
     ph = sub.add_parser("photo")
     ph.add_argument("--dir", default=str(ROOT / "data" / "pokeca_photo"), help="読み取り結果と一覧を置くフォルダ")
