@@ -11,6 +11,8 @@ from __future__ import annotations
 import html as htmllib
 import re
 
+from ..core import is_card_number
+
 SHOP = "トレカラウンジ"
 URL = "https://kaitori.toreca-lounge.com/products/pokemon/single"
 GRADES = {"PSA10": "PSA10", "PSA9": "PSA9", "素体": ""}   # サイトの絞り込み値 -> 保存するグレード
@@ -18,7 +20,6 @@ PER_PAGE = 100
 MAX_PAGES = 100
 CARD_RE = re.compile(r'<a href="/product/([^"]+)">(.*?)</a>', re.S)
 NAME_RE = re.compile(r'<img alt="([^"]*)"')
-NUMBER_RE = re.compile(r"^[0-9A-Za-z\-]{1,12}/[0-9A-Za-z\-]{1,12}$")   # 例: 096/071, 020/M-P
 TOTAL_RE = re.compile(r"全\s*([\d,]+)\s*件")
 
 
@@ -38,7 +39,7 @@ def parse(html: str) -> list[dict]:
         number, rarity, grade, upto, price = m.groups()
         if upto or grade not in GRADES:
             continue  # 複数グレードをまとめた行（価格が上限表示）は、どのグレードの価格か決まらない
-        if not NUMBER_RE.match(number):
+        if not is_card_number(number):
             continue  # 「おくるだけ買取」のような個別カードでない枠
         rows.append({
             "shop": SHOP,

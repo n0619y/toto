@@ -15,10 +15,12 @@ import os
 import re
 import unicodedata
 
+from ..core import NUMBER_IN_TEXT, name_key, normalize_number, number_match_key
+
 API = "https://api.x.com/2"
 OTHER_GAMES = re.compile(r"ワンピ|ONE\s*PIECE|ONEPIECE|遊戯王|ドラゴンボール|\bOP\d{2}-\d{3}|\bEB\d{2}-\d{3}", re.I)
 PRICE_RE = re.compile(r"[¥￥]\s*([\d,]{3,})|([\d,]{4,})\s*円")
-NUMBER_RE = re.compile(r"[(（]\s*([0-9A-Za-z\-]{1,12}/[0-9A-Za-z\-]{1,12})\s*[)）]")
+NUMBER_RE = re.compile(r"[(（]\s*(" + NUMBER_IN_TEXT + r")\s*[)）]")
 GRADE_RE = re.compile(r"PSA\s*(10|9)")
 # 行頭の飾り（絵文字・チェック記号・箇条書き）
 LEAD_RE = re.compile(r"^[\s\W_]+", re.UNICODE)
@@ -52,7 +54,7 @@ def parse_post(text: str, shop: str) -> list[dict]:
         if not name or price < 300:
             continue
         rows.append({
-            "shop": shop, "name": name, "number": num.group(1) if num else "",
+            "shop": shop, "name": name, "number": normalize_number(num.group(1)) if num else "",
             "grade": f"PSA{grade.group(1)}" if grade else "", "price": price,
         })
     return rows
@@ -62,7 +64,8 @@ def resolve(rows: list[dict], aliases: dict, known: dict) -> tuple[list[dict], l
     """番号の無い行を照合する。
 
     aliases: 通称 -> {"number": .., "name": ..}（人が確認して登録したもの）
-    known:   正規化したカード名 -> 番号の集合（台帳にある買取表から作る）
+    known:   正規化したカード名 -> 番号の集合（台帳にある買取表から作る。名前は card_key と同じ正規化）
+    名前は card_key と同じ正規化（name_key）で比べる。ゼロ詰めだけが違う番号は 1 通りと数える。
     """
     norm = lambda s: re.sub(r"\s+", "", unicodedata.normalize("NFKC", s)).upper()
     ok, unresolved = [], []
@@ -74,9 +77,9 @@ def resolve(rows: list[dict], aliases: dict, known: dict) -> tuple[list[dict], l
         if hit:
             ok.append({**r, "number": hit["number"], "name": hit.get("name", r["name"])})
             continue
-        numbers = known.get(norm(r["name"]), set())
-        if len(numbers) == 1:        # 同じ名前のカードが1種類だけなら確定できる
-            ok.append({**r, "number": next(iter(numbers))})
+        numbers = known.get(name_key(r["name"])) or known.get(norm(r["name"])) or set()
+        if numbers and len({number_match_key(n) for n in numbers}) == 1:   # 同じ名前のカードが1種類だけなら確定できる
+            ok.append({**r, "number": sorted(numbers, key=lambda n: (-len(n), n))[0]})
         else:
             unresolved.append({**r, "candidates": sorted(numbers)})
     return ok, unresolved

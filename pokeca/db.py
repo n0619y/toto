@@ -6,7 +6,7 @@ import csv
 import sqlite3
 from pathlib import Path
 
-from .core import card_key, normalize_grade
+from .core import card_key, normalize_grade, normalize_number
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS prices (
@@ -41,7 +41,7 @@ class DB:
         n = 0
         for row in rows:
             price = float(str(row["price"]).replace(",", "").replace("円", "") or 0)
-            if price <= 0 or not str(row.get("number") or "").strip():
+            if price <= 0 or not normalize_number(row.get("number")):
                 continue
             name = str(row.get("name") or "").strip()
             self.db.execute(
@@ -72,7 +72,8 @@ class DB:
         out: dict[str, set[str]] = {}
         for r in self.db.execute("SELECT DISTINCT card_key FROM prices"):
             number, name = r["card_key"].split("|", 1)
-            out.setdefault(name, set()).add(number)
+            if normalize_number(number):      # 古い行のキーも、読むときに同じ正規化を通す
+                out.setdefault(name, set()).add(normalize_number(number))
         return out
 
     def get(self, key: str) -> str | None:

@@ -12,6 +12,8 @@ import html as htmllib
 import json
 import re
 
+from ..core import is_card_number, number_head
+
 SHOP = "トレカバンク"
 SHOP_STORE = "トレカバンク店頭"
 SHOP_MAIL = "トレカバンク郵送"
@@ -19,9 +21,14 @@ STORE_URL = "https://store.torecabank.com/kaitori_list"
 MAIL_URL = "https://store.torecabank.com/mail_buy_list"
 POKEMON = "1"          # カテゴリ番号（絞り込みフォームの「ポケモンカードゲーム」）
 MAX_PAGES = 100
-NUMBER_RE = re.compile(r"^[0-9]{1,4}[A-Za-z]?/[0-9A-Za-z\-]{1,12}$")   # 例: 096/071, 397/SM-P
+HEAD_RE = re.compile(r"^[0-9]{1,4}[A-Z]?/[0-9A-Z\-]{1,12}$")   # 型番の先頭 2 区切りの形。例: 096/071, 397/SM-P
 PRODUCTS_RE = re.compile(r"const allProducts = (\[.*?\]);\s*\n", re.S)
 ITEM_RE = re.compile(r'<li class="item[^"]*" data-id="(\d+)"[^>]*>(.*?)</li>', re.S)
+
+
+def _is_number(number: str) -> bool:
+    """ポケモンカードの型番か。形は共通の判定（区切り 2〜4 個）で見て、先頭はこの店の形（数字始まり）に限る。"""
+    return is_card_number(number) and bool(HEAD_RE.match(number_head(number)))
 
 
 def _grade(type_name: str) -> str | None:
@@ -41,7 +48,7 @@ def parse_store(html: str) -> list[dict]:
     for rec in json.loads(m.group(1)):
         grade = _grade(str(rec.get("product_type_name") or ""))
         number = str(rec.get("product_master_key2") or "").strip()
-        if str(rec.get("category_id")) != POKEMON or grade is None or not NUMBER_RE.match(number):
+        if str(rec.get("category_id")) != POKEMON or grade is None or not _is_number(number):
             continue
         name = re.sub(r"^[(（]PSA\s*\d+[)）]\s*", "", str(rec.get("product_master_name") or "")).strip()
         rarity = str(rec.get("product_master_key1") or "").strip()
@@ -67,7 +74,7 @@ def parse_mail(html: str) -> list[dict]:
             continue
         grade = _grade(htmllib.unescape(re.sub(r"<[^>]+>", "", tag.group(1))))
         words = htmllib.unescape(re.sub(r"<[^>]+>", "", name.group(1))).split()
-        if grade is None or len(words) < 2 or not NUMBER_RE.match(words[-1]):
+        if grade is None or len(words) < 2 or not _is_number(words[-1]):
             continue  # BOX、番号の無いカード（旧裏など）、他ゲームの型番は対象外
         seen.add(item_id)
         if words[-2] == "PROMO":
