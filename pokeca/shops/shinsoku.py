@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import re
 
+from ..core import is_card_number
+
 SHOP = "シンソク"
 URL = "https://shinsoku-tcg.com/yuso-kaitori"
 RECORD_RE = re.compile(r'\{"id":"[A-Z0-9]+","item_id":.*?"buy_boost":(?:true|false)\}')
 TOTAL_RE = re.compile(r"([\d,]+)\s*(?:<!-- -->)?\s*件")
 PER_PAGE = 40
-NUMBER_RE = re.compile(r"^[0-9A-Za-z\-]{1,12}/[0-9A-Za-z\-]{1,12}$")   # 例: 096/071, 020/M-P
 
 
 def parse(html: str) -> list[dict]:
@@ -36,7 +37,7 @@ def parse(html: str) -> list[dict]:
         grade = next((t["label"] for t in rec.get("tags", []) if t.get("category_label") == "鑑定品"), "")
         if rec["type"] == "PSA" and not grade:
             continue  # グレード不明の鑑定品は使わない
-        if not isinstance(number, str) or not NUMBER_RE.match(number.strip()):
+        if not isinstance(number, str) or not is_card_number(number):
             continue  # 「PSA10保証AR以上」のようなまとめ買取枠は個別カードではない
         rows.append({
             "shop": SHOP,

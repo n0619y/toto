@@ -10,14 +10,53 @@ from dataclasses import dataclass
 RARITIES = r"(?:SAR|CSR|CHR|SSR|RRR|ACE|BWR|SR|AR|UR|HR|MA|RR|PR|TR|S|A|K|H)"
 
 
+_NUMBER_PART = r"[0-9A-Z\-]{1,12}"
+_NUMBER_SHAPE = re.compile(rf"{_NUMBER_PART}(?:/{_NUMBER_PART}){{1,3}}")
+# 文章の中から型番を拾うときの形（例: 096/071, 020/M-P, 110/076/M6/B）。normalize_number と同じ区切りを前提にする
+NUMBER_IN_TEXT = r"[0-9A-Za-z\-]{1,12}(?:\s*/\s*[0-9A-Za-z\-]{1,12}){1,3}"
+
+
+def normalize_number(number) -> str:
+    """型番（カード番号）の表記ゆれを吸収する。在庫の側も買取表の側も、型番は必ずここを通す。
+
+    全角 → 半角、大文字、空白なし。区切りは「/」にそろえ（／ ⁄ ∕ ＼ | と、重なった区切り・前後の区切り）、
+    ハイフンの仲間（‐ – — − ー など）は「-」にする。区切りの数は変えない（「110/076/M6/B」はそのまま）。
+    ゼロ詰めはここでは変えない（表示とキーに使うため）。比べるときは number_match_key を使う。
+    """
+    t = re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(number or "")).upper())
+    t = re.sub(r"[\\|⁄∕]", "/", t)
+    t = re.sub(r"[‐‑‒–—―−ー]", "-", t)
+    return re.sub(r"/{2,}", "/", t).strip("/")
+
+
+def number_match_key(number) -> str:
+    """型番を比べるための形。normalize_number に加えて、数字だけの区切りのゼロ詰めを無視する。
+
+    例: "096/071" と "96/71" は同じ "96/71"。"001/SV-P" は "1/SV-P"。
+    """
+    parts = normalize_number(number).split("/")
+    return "/".join((x.lstrip("0") or "0") if re.fullmatch(r"[0-9]+", x) else x for x in parts)
+
+
+def number_head(number, parts: int = 2) -> str:
+    """型番の先頭の区切り（既定は 2 つ）。「110/076/M6/B」→「110/076」。"""
+    return "/".join(normalize_number(number).split("/")[:parts])
+
+
+def is_card_number(number) -> bool:
+    """個別のカードの型番の形か（英数字とハイフンの区切りが 2〜4 個）。まとめ買取の枠名などは False。"""
+    return bool(_NUMBER_SHAPE.fullmatch(normalize_number(number)))
+
+
 def card_key(number: str, name: str) -> str:
     """店ごとの表記ゆれを吸収するカード識別キー。
 
     例: ("096/071", "ナンジャモ SAR（SV2D）") -> "096/071|ナンジャモ"
     番号だけでは別の弾と重なることがあるので、カード名（レアリティ・括弧書きを除く）を添える。
+    番号は normalize_number を通す（在庫の側と買取表の側で同じ関数）。
     """
     norm = lambda s: unicodedata.normalize("NFKC", str(s or "")).upper()
-    num = re.sub(r"\s+", "", norm(number))
+    num = normalize_number(number)
     # 括弧書き（弾の記号・仕様の注記）は除く。ただし言語違いは別のカードなので残す
     nm = re.sub(r"[(\[【](.*?)[)\]】]",
                 lambda m: m.group(1) if re.search(r"語|海外|ENGLISH|CHINESE|KOREAN", m.group(1)) else "",
@@ -27,6 +66,17 @@ def card_key(number: str, name: str) -> str:
     nm = re.sub(r"PSA\s*\d{1,2}", "", nm)
     nm = re.sub(r"[\s・/\-]+", "", nm)
     return f"{num}|{nm}"
+
+
+def name_key(name: str) -> str:
+    """カード名だけの照合に使う形。card_key の名前の部分と同じ正規化（別の正規化を作らない）。"""
+    return card_key("", name).split("|", 1)[1]
+
+
+def rarities_in(name: str) -> set[str]:
+    """カード名に単独で付いているレアリティ表記（card_key が取り除くのと同じもの）。括弧書きの中は見ない。"""
+    t = re.sub(r"[(\[【].*?[)\]】]", " ", unicodedata.normalize("NFKC", str(name or "")).upper())
+    return set(re.findall(rf"(?<![A-Z0-9]){RARITIES}(?![A-Z0-9])", t))
 
 
 def normalize_grade(text: str) -> str:

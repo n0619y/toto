@@ -239,6 +239,7 @@ def stock_lists(args, cfg: dict, db, day: str) -> int:
         print(f"書き出し: {path}")
     c = result["counts"]
     print(f"{c['rows']} 行（価格あり {c['priced']}、未照合 {c['unmatched']}、売却済などで除いた行 {c['skipped']}）。"
+          f"型番なしでカード名から照合 {c['by_name']}、候補が複数 {c['ambiguous']}（未照合の内数）。"
           f"為替 {float(fx):g} 円/ドル、国内最高値から引く割合 {haircut:.1%}、率の費用 {fee:.1%}、固定費 {fixed:g} 円/枚")
     return 0
 

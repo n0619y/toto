@@ -10,13 +10,15 @@ from __future__ import annotations
 import html as htmllib
 import re
 
+from ..core import is_card_number, number_head
+
 SHOP = "トレカクラブ"
 URL = "https://torecaclub.com/pokemon/psa10/"
 MAX_PAGES = 100
 ITEM_RE = re.compile(
     r'<li><a [^>]*href="/pokemon/cards/psa10/([^"/]+)/?"[^>]*><img [^>]*alt="([^"]*)"'
     r'.*?font-medium">(.*?)</span>.*?<strong[^>]*>\s*¥([\d,]+)\s*</strong>', re.S)
-NUMBER_RE = re.compile(r"^[0-9][0-9A-Za-z\-]{0,11}/[0-9A-Za-z\-]{1,12}$")   # 例: 096/071, 397/SM-P
+HEAD_RE = re.compile(r"^[0-9][0-9A-Z\-]{0,11}/[0-9A-Z\-]{1,12}$")   # 型番の先頭 2 区切りの形。例: 096/071, 397/SM-P
 
 
 def parse(html: str) -> list[dict]:
@@ -26,7 +28,7 @@ def parse(html: str) -> list[dict]:
         alt, name = htmllib.unescape(alt).strip(), htmllib.unescape(re.sub(r"<[^>]+>", "", name)).strip()
         # 画像の代替テキストが「カード名 番号 PSA10」。表示欄の番号はプロモの「-P」が欠けるのでこちらを使う
         m = re.fullmatch(r"(\S+)\s+PSA10", alt[len(name):].strip()) if alt.startswith(name) else None
-        if not m or not NUMBER_RE.match(m.group(1)):
+        if not m or not is_card_number(m.group(1)) or not HEAD_RE.match(number_head(m.group(1))):
             continue  # 番号の無いカード、保証枠（まとめ買取）は照合できない
         number = m.group(1)
         if re.fullmatch(r"\d+/[A-Za-z]+", number) and slug.upper().startswith(number.replace("/", "-").upper() + "-P"):

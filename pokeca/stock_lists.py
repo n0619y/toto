@@ -7,6 +7,14 @@
   提示価格(ドル) = (目標の手残り + 1 枚あたりの固定費) ÷ (1 − 率で引かれる費用) ÷ 為替（切り上げ）。
 
 価格が取れないカードは空欄のままにする（推測で埋めない）。照合できなかった行は「照合」の列で分かる。
+
+照合の決まり（迷うときは当てない）:
+- 型番は、在庫の側も買取表の側も core.normalize_number / number_match_key を通して比べる（全角・空白・区切りの
+  ゆれ・ゼロ詰めの違いを吸収）。型番が合っても、カード名（core.card_key の正規化）が違えば当てない。
+- 区切りの多い型番（110/076/M6/B）は、まず全体で探し、無ければ先頭の 2 区切り（110/076）で探す。
+  逆に在庫が 2 区切りで買取表が長い型番のときは、長い型番が 1 通りのときだけ当てる。後ろが食い違うものは当てない。
+- 型番の無い行は、買取表の中でカード名が 1 通り（型番が 1 つ）に決まるときだけ当てる。2 通り以上なら空欄にして
+  「候補が複数」と候補の型番を出す。レアリティ表記が買取表と食い違うときも当てない。
 出力には実データが入るので、リポジトリの外に書く（呼び出し側で確かめる）。
 """
 
@@ -18,7 +26,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from .core import card_key
+from .core import card_key, name_key, normalize_number, number_match_key, rarities_in
 
 SHEET = "在庫台帳"
 # 在庫の一覧の見出し（在庫管理の Excel の列名）と、CSV で使える別名
@@ -40,7 +48,11 @@ EN_KUBUN = {IN_STOCK: "In stock", INCOMING: "Incoming"}
 
 MATCHED = "照合済"
 MATCHED_SHORT = "照合済(型番の先頭 2 区切りで照合)"
-NO_NUMBER = "未照合(型番なし)"
+MATCHED_NAME = "照合済(型番なし・カード名から照合。要確認)"
+MULTI_NAME = "未照合(型番なし・候補が複数"            # 後ろに候補の型番が付く
+MULTI_NUMBER = "未照合(型番の候補が複数"              # 後ろに候補の型番が付く
+NAME_RARITY_DIFF = "未照合(型番なし・レアリティが買取表と違う)"
+NO_NUMBER = "未照合(型番なし・買取表に同じ名前が無い)"
 NOT_FOUND = "未照合(買取表に無い)"
 NO_GRADE_PRICE = "価格なし(このグレードの買取が無い)"
 ODD_GRADE = "価格なし(グレードが PSA の数字でない)"
@@ -134,25 +146,83 @@ def from_db(stock_rows: list[dict]) -> list[dict]:
     return _items(stock_rows)
 
 
-def _lookup(item: dict, best: dict, keys: set[str]) -> tuple[dict | None, str]:
-    """在庫 1 行 → (最高値の行 または None, 照合の結果)。"""
+def _index(best: dict) -> dict:
+    """買取表（最高値の索引）を、在庫の側と同じ正規化で引ける形にする。
+
+    台帳に保存済みのキーも、ここで core.normalize_number / number_match_key を通し直す
+    （正規化を直す前に保存された行でも、同じ関数で比べるため）。
+    """
+    cards: dict[tuple[str, str], dict] = {}          # (比べる形の型番, 名前) -> そのカードの行
+    for (key, grade), offer in best.items():
+        num, _, nm = key.partition("|")
+        mnum = number_match_key(num)
+        if not mnum:
+            continue
+        card = cards.setdefault((mnum, nm), {"number": normalize_number(num), "names": set(), "offers": {}})
+        card["number"] = max(card["number"], normalize_number(num), key=lambda n: (len(n), n))   # ゼロ詰めのあるほうを表示
+        card["names"].add(offer.get("name") or "")
+        if grade not in card["offers"] or offer["price"] > card["offers"][grade]["price"]:
+            card["offers"][grade] = offer
+    by_name: dict[str, list] = {}                    # 名前 -> カードの一覧（型番なしの行のため）
+    by_head: dict[tuple[str, str], list] = {}        # (先頭 2 区切り, 名前) -> 区切りの多いカードの一覧
+    for (mnum, nm), card in cards.items():
+        if nm:
+            by_name.setdefault(nm, []).append(card)
+        parts = mnum.split("/")
+        if len(parts) > 2:
+            by_head.setdefault(("/".join(parts[:2]), nm), []).append(card)
+    return {"cards": cards, "by_name": by_name, "by_head": by_head}
+
+
+def _candidates(label: str, cards: list[dict]) -> str:
+    numbers = sorted(c["number"] for c in cards)
+    more = " ほか" if len(numbers) > 5 else ""
+    return f"{label}: {', '.join(numbers[:5])}{more})"
+
+
+def _find(item: dict, index: dict) -> tuple[dict | None, str]:
+    """在庫 1 行 → (買取表のカード または None, 照合の結果)。迷うときは None。"""
     if not item["number"]:
-        return None, NO_NUMBER
+        nm = name_key(item["name"])
+        found = index["by_name"].get(nm, []) if nm else []
+        if not found:
+            return None, NO_NUMBER
+        if len(found) > 1:
+            return None, _candidates(MULTI_NAME, found)
+        mine = rarities_in(item["name"])
+        theirs = set().union(*(rarities_in(n) for n in found[0]["names"]))
+        if mine and theirs and not mine & theirs:
+            return None, NAME_RARITY_DIFF
+        return found[0], MATCHED_NAME
+    num, _, nm = card_key(item["number"], item["name"]).partition("|")
+    mnum = number_match_key(num)
+    card = index["cards"].get((mnum, nm))
+    if card:
+        return card, MATCHED
+    parts = mnum.split("/")
+    if len(parts) > 2:
+        # 「110/076/M6/B」のように弾の記号が後ろに付いた型番は、先頭の 2 区切り（110/076）でも探す
+        card = index["cards"].get(("/".join(parts[:2]), nm))
+        return (card, MATCHED_SHORT) if card else (None, NOT_FOUND)
+    longer = index["by_head"].get((mnum, nm), [])     # 在庫は 2 区切り、買取表は区切りが多い
+    if len(longer) == 1:
+        return longer[0], MATCHED_SHORT
+    if longer:
+        return None, _candidates(MULTI_NUMBER, longer)
+    return None, NOT_FOUND
+
+
+def _lookup(item: dict, index: dict) -> tuple[dict | None, str]:
+    """在庫 1 行 → (最高値の行 または None, 照合の結果)。"""
+    card, label = _find(item, index)
+    if card is None:
+        return None, label
     g = re.fullmatch(r"PSA\s*(\d{1,2})", item["grade"].upper()) if item["grade"] else None
     grade = "RAW" if not item["grade"] else (f"PSA{int(g.group(1))}" if g else None)
-    full = card_key(item["number"], item["name"])
-    cands = [(full, MATCHED)]
-    # 「110/076/M6/B」のように弾の記号が後ろに付いた型番は、先頭の 2 区切り（110/076）でも探す
-    m = re.match(r"([^/|]+/[^/|]+)/.+", full.split("|")[0])
-    if m:
-        cands.append((card_key(m.group(1), item["name"]), MATCHED_SHORT))
-    for key, label in cands:
-        if key in keys:
-            if grade is None:
-                return None, ODD_GRADE
-            offer = best.get((key, grade))
-            return (offer, label) if offer else (None, NO_GRADE_PRICE)
-    return None, NOT_FOUND
+    if grade is None:
+        return None, ODD_GRADE
+    offer = card["offers"].get(grade)
+    return (offer, label) if offer else (None, NO_GRADE_PRICE)
 
 
 def check_rates(haircut_rate: float = 0, fee_rate: float = 0, fixed_cost_jpy: float = 0) -> None:
@@ -193,7 +263,7 @@ def build(items: list[dict], best: dict, usd_jpy: float, haircut_rate: float = 0
     def quote(price):
         return usd_price(price, usd_jpy, haircut_rate, fee_rate, fixed_cost_jpy, round_usd)
 
-    keys = {k[0] for k in best}
+    index = _index(best)
     internal, groups = [], {}
     skipped = 0
     for it in items:
@@ -201,7 +271,7 @@ def build(items: list[dict], best: dict, usd_jpy: float, haircut_rate: float = 0
         if not kubun:
             skipped += 1
             continue
-        offer, label = _lookup(it, best, keys)
+        offer, label = _lookup(it, index)
         price = round(offer["price"]) if offer else None
         internal.append([it["id"], kubun, it["name"], it["number"], it["grade"] or "未鑑定", it["cert"],
                          price if price is not None else "", offer["shop"] if offer else "", label])
@@ -222,11 +292,14 @@ def build(items: list[dict], best: dict, usd_jpy: float, haircut_rate: float = 0
     for i, ((kubun, name, number, grade, price), n) in enumerate(groups.items(), 1):
         usd = quote(price) if price is not None else ""
         overseas.append([i, EN_KUBUN[kubun], name, number, "Raw" if grade == "未鑑定" else grade, n, usd])
-    unmatched = sum(1 for r in internal if r[LABEL_COL].startswith("未照合"))
+    labels = [r[LABEL_COL] for r in internal]
+    unmatched = sum(1 for x in labels if x.startswith("未照合"))
     return {"internal": (INTERNAL_COLS, internal), "public": (PUBLIC_COLS, public),
             "overseas": (OVERSEAS_COLS, overseas),
             "counts": {"rows": len(internal), "priced": sum(1 for r in internal if r[6] != ""),
-                       "unmatched": unmatched, "skipped": skipped}}
+                       "unmatched": unmatched, "skipped": skipped,
+                       "by_name": labels.count(MATCHED_NAME),
+                       "ambiguous": sum(1 for x in labels if x.startswith((MULTI_NAME, MULTI_NUMBER)))}}
 
 
 def _xlsx(path: Path, title: str, cols: list[str], rows: list[list], note: str = "") -> None:
@@ -272,6 +345,8 @@ def write(result: dict, out_dir: str | Path, day: str) -> list[Path]:
     p = out / f"在庫リスト_社内用_{day}.xlsx"
     _xlsx(p, "社内用", *result["internal"],
           note="買取の最高値は取得済みの買取表から。空欄は価格が取れなかった行（「照合」の列に理由）。"
+               "「カード名から照合」の行は型番が無く、名前が買取表で 1 通りだったもの（別の版でないか確かめる）。"
+               "「候補が複数」の行は、型番を入れると照合できる。"
                "海外の手残り = 海外向けの価格 × 為替 ×(1 − 率の費用) − 固定費（費用は設定値で、仮の値を含む）。社外に出さない。")
     paths.append(p)
     for name, key, title in ((f"在庫リスト_公開用_{day}", "public", "在庫リスト"),

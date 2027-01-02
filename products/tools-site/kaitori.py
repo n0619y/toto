@@ -242,7 +242,7 @@ def select(data: dict | None, site: dict, now: datetime | None = None) -> dict |
             continue
         key = card_key(r.get("number", ""), r.get("name", ""))
         num, _, nm = key.partition("|")
-        if "/" not in num or not nm:
+        if num.count("/") != 1 or not nm:   # 区切りの多い型番（110/076/M6/B など）は、ここでは今までどおり載せない
             continue
         by_key.setdefault(key, {}).setdefault(r["shop"], []).append(r)
 

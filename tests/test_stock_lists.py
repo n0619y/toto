@@ -70,7 +70,7 @@ def test_read_and_build(tmp_path, best):
     assert rows["T-0006"][1] == "入荷予定" and rows["T-0006"][6:] == ["", "", sl.NOT_FOUND, "", "", ""]
     assert rows["T-0007"][6:] == ["", "", sl.NO_GRADE_PRICE, "", "", ""]       # 別グレードの値で埋めない
     assert rows["T-0008"][6:] == ["", "", sl.ODD_GRADE, "", "", ""]            # PSA7以下 を未鑑定の値で埋めない
-    assert res["counts"] == {"rows": 8, "priced": 4, "unmatched": 2, "skipped": 1}
+    assert res["counts"] == {"rows": 8, "priced": 4, "unmatched": 2, "skipped": 1, "by_name": 0, "ambiguous": 0}
 
     cols, pub = res["public"]
     assert not any("値" in c or "Price" in c or "店" in c for c in cols)
